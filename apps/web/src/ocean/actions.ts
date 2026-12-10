@@ -13,6 +13,8 @@ export interface OceanActions {
   pushUndo(entry: UndoEntry): void;
   /** Starts a workspace from these notes at the current view (WORK-02). */
   thinkHere(noteIds: string[]): Promise<void>;
+  /** Moves a workspace and its references to the trash (undoable); notes stay. */
+  deleteWorkspace(workspaceId: string): Promise<void>;
   /** Creates a concept from notes; with AI when available and chosen, otherwise empty for the user to write. */
   growConcept(noteIds: string[], useAi: boolean): Promise<void>;
 }

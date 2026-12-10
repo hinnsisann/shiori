@@ -359,6 +359,33 @@ export class Repo extends EventTarget {
     await this.dropUnusedBlobs(attachments.map((a) => a.sha256));
   }
 
+  // ---- workspaces ------------------------------------------------------------
+
+  /** Moves a workspace to the trash with its references; the notes they point at are untouched. */
+  async trashWorkspace(id: string): Promise<void> {
+    const workspace = await this.db.workspaces.get(id);
+    if (workspace && !workspace.deletedAt) await this.put('workspace', { ...workspace, deletedAt: now() });
+  }
+
+  async restoreWorkspace(id: string): Promise<void> {
+    const workspace = await this.db.workspaces.get(id);
+    if (workspace?.deletedAt) await this.put('workspace', { ...workspace, deletedAt: null });
+  }
+
+  /** Permanent deletion of a workspace, its references and local links. Notes and global links stay. */
+  async purgeWorkspace(id: string): Promise<void> {
+    const nodes = await this.db.nodes.where('workspaceId').equals(id).toArray();
+    const edges = await this.db.edges.where('workspaceId').equals(id).toArray();
+    await this.write([
+      ...edges.map((e) => ({ type: 'edge' as const, id: e.id, remove: true as const })),
+      ...nodes.map((n) => ({ type: 'node' as const, id: n.id, remove: true as const })),
+      { type: 'workspace', id, remove: true },
+    ]);
+    await this.db.placements.delete(placementId('workspace', id));
+    const settings = await this.settings();
+    if (settings.lastWorkspaceId === id) await this.updateSettings({ lastWorkspaceId: null });
+  }
+
   /** Revision history (NoteRevision / ConceptRevision view over the change log). */
   async history(entityId: string): Promise<Change[]> {
     const list = await this.db.changes.where('entityId').equals(entityId).toArray();

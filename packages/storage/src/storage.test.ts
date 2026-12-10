@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { Repo } from './repo';
+import { Repo, draftEntity } from './repo';
+import type { Workspace, WorkspaceEdge, WorkspaceNode } from '@shiori/core';
 import { exportBackup, importBackup } from './backup';
 import { strToU8, zipSync } from 'fflate';
 
@@ -286,5 +287,44 @@ describe('AI candidates (T20)', () => {
     await expect(repo.acceptCandidate('c1')).rejects.toThrow('古く');
     expect((await repo.db.candidates.get('c1'))!.status).toBe('stale');
     expect(await repo.db.relations.count()).toBe(0);
+  });
+});
+
+describe('workspace deletion (T16)', () => {
+  it('trashes and restores a workspace, and a permanent delete keeps notes and global links', async () => {
+    const repo = await openRepo();
+    const a = await repo.createNote({ body: 'a' });
+    const b = await repo.createNote({ body: 'b' });
+    const link = await repo.connect(a.id, b.id, '');
+    const ws = draftEntity<Workspace>({ name: '検証', lastOpenedAt: null, deletedAt: null });
+    await repo.put('workspace', ws);
+    const card = (id: string) => draftEntity<WorkspaceNode>({ workspaceId: ws.id, kind: 'note', refId: id, text: '', url: null, sourceType: null, x: 0, y: 0, width: 240, height: 120 });
+    const [ca, cb] = [card(a.id), card(b.id)];
+    const edge = draftEntity<WorkspaceEdge>({ workspaceId: ws.id, sourceNodeId: ca.id, targetNodeId: cb.id, relationId: null, reason: '', origin: 'human' });
+    await repo.write([
+      { type: 'node', record: ca },
+      { type: 'node', record: cb },
+      { type: 'edge', record: edge },
+    ]);
+    await repo.db.placements.put({ id: `workspace:${ws.id}`, targetType: 'workspace', targetId: ws.id, variant: 'workspace', x: 0, y: 0, w: 200, h: 28, userMoved: false, updatedAt: '' });
+    await repo.updateSettings({ lastWorkspaceId: ws.id });
+
+    await repo.trashWorkspace(ws.id);
+    expect((await repo.db.workspaces.get(ws.id))!.deletedAt).not.toBeNull();
+    await repo.restoreWorkspace(ws.id);
+    expect((await repo.db.workspaces.get(ws.id))!.deletedAt).toBeNull();
+    expect(await repo.db.nodes.where('workspaceId').equals(ws.id).count()).toBe(2);
+
+    await repo.purgeWorkspace(ws.id);
+    expect(await repo.db.workspaces.get(ws.id)).toBeUndefined();
+    expect(await repo.db.nodes.where('workspaceId').equals(ws.id).count()).toBe(0);
+    expect(await repo.db.edges.get(edge.id)).toBeUndefined();
+    expect(await repo.db.placements.get(`workspace:${ws.id}`)).toBeUndefined();
+    expect(await repo.db.tombstones.get(ws.id)).toBeDefined();
+    expect((await repo.settings()).lastWorkspaceId).toBeNull();
+    // The notes and the link between them are not the workspace's to delete.
+    expect((await repo.db.notes.get(a.id))!.deletedAt).toBeNull();
+    expect((await repo.db.notes.get(b.id))!.deletedAt).toBeNull();
+    expect((await repo.db.relations.get(link.id))!.status).toBe('active');
   });
 });

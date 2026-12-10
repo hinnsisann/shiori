@@ -36,6 +36,7 @@ import { drawWorld, hitFar, initialLod, nextLod } from './draw';
 import type { Lod } from './draw';
 import { FocusConcept } from './FocusConcept';
 import { FocusNote } from './FocusNote';
+import { FocusWorkspace } from './FocusWorkspace';
 import { CardNode, ConceptNode, MemoryNode, WorkspaceLabel } from './Nodes';
 import type { NodeFlags } from './Nodes';
 import { CatalogPanel, SearchPanel, SettingsPanel, ViewsPanel, WorkspacesPanel } from './Overlays';
@@ -412,6 +413,23 @@ export function Ocean() {
     [repo, undo, notify],
   );
 
+  const deleteWorkspace = useCallback(
+    async (workspaceId: string) => {
+      const name = live.current.world.workspaces.get(workspaceId)?.name ?? '';
+      try {
+        await repo.trashWorkspace(workspaceId);
+      } catch (e) {
+        notify(describeStorageError(e), 'error');
+        return;
+      }
+      undo.push({ label: '作業場の削除', undo: () => repo.restoreWorkspace(workspaceId), redo: () => repo.trashWorkspace(workspaceId) });
+      setFocusId((id) => (id === `workspace:${workspaceId}` ? null : id));
+      setSelected(new Set());
+      notify(`作業場「${name}」をゴミ箱へ移しました。元の記憶は残っています（Ctrl+Zで戻せます）`);
+    },
+    [repo, undo, notify],
+  );
+
   const thinkHere = useCallback(
     async (noteIds: string[]) => {
       const name = window.prompt('作業場の名前', '無題の作業場');
@@ -472,11 +490,12 @@ export function Ocean() {
       focus: setFocusId,
       connect,
       disconnect,
+      deleteWorkspace,
       pushUndo: (entry) => undo.push(entry),
       thinkHere: (ids) => thinkHere(ids).catch((e) => notify(describeStorageError(e), 'error')),
       growConcept: (ids, ai) => growConcept(ids, ai).catch((e) => notify(e instanceof Error ? e.message : String(e), 'error')),
     }),
-    [world, jumpTo, connect, disconnect, undo, thinkHere, growConcept, notify],
+    [world, jumpTo, connect, disconnect, deleteWorkspace, undo, thinkHere, growConcept, notify],
   );
 
   const saved = useCallback(
@@ -670,7 +689,7 @@ export function Ocean() {
           setSelected(next);
         } else {
           setSelected(new Set([id]));
-          if (g.item.kind === 'memory' || g.item.kind === 'concept' || g.item.kind === 'card') setFocusId(id);
+          setFocusId(id);
           if (g.item.kind === 'memory' && current?.noteId === g.item.targetId) takeRecall(g.item.targetId);
           if (g.item.kind === 'workspace') void repo.updateSettings({ lastWorkspaceId: g.item.targetId });
         }
@@ -802,7 +821,7 @@ export function Ocean() {
       } else if (key === 'Enter' && live.current.selected.size === 1) {
         const id = [...live.current.selected][0];
         const it = live.current.world.items.get(id);
-        if (it && it.kind !== 'workspace') setFocusId(id);
+        if (it) setFocusId(id);
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -873,6 +892,9 @@ export function Ocean() {
   if (focusItem?.kind === 'memory') {
     const note = world.notes.get(focusItem.targetId);
     if (note) focusPanel = <FocusNote key={note.id} note={note} onClose={() => setFocusId(null)} />;
+  } else if (focusItem?.kind === 'workspace') {
+    const workspace = world.workspaces.get(focusItem.targetId);
+    if (workspace) focusPanel = <FocusWorkspace key={workspace.id} workspace={workspace} onClose={() => setFocusId(null)} />;
   } else if (focusItem?.kind === 'concept') {
     const concept = world.concepts.get(focusItem.targetId);
     if (concept) focusPanel = <FocusConcept key={concept.id} concept={concept} onClose={() => setFocusId(null)} />;

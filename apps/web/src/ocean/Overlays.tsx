@@ -4,8 +4,8 @@ import { X } from 'lucide-react';
 import { SearchIndex, compareNotes, formatDate, noteSummary, noteTitle } from '@shiori/core';
 import type { Camera, SearchFilters } from '@shiori/core';
 import { Snippet } from '../app/components';
-import { useCategories, useNotify, useRepo, useSettings } from '../app/context';
-import { SettingsPage } from '../app/SettingsPage';
+import { useCategories, useRepo, useSettings } from '../app/context';
+import { SettingsPage, TrashedWorkspaces } from '../app/SettingsPage';
 import { semanticSearch } from '../ai/engine';
 import { useOcean } from './actions';
 
@@ -205,11 +205,8 @@ export function CatalogPanel({ onClose }: { onClose(): void }) {
 }
 
 export function WorkspacesPanel({ onClose, onCreate }: { onClose(): void; onCreate(): void }) {
-  const repo = useRepo();
-  const notify = useNotify();
-  const { world, jumpTo } = useOcean();
+  const { world, jumpTo, deleteWorkspace } = useOcean();
   const settings = useSettings();
-  const removed = useLiveQuery(() => repo.db.workspaces.filter((w) => !!w.deletedAt).toArray(), [repo]);
   const list = [...world.workspaces.values()].sort((a, b) => ((a.lastOpenedAt ?? '') < (b.lastOpenedAt ?? '') ? 1 : -1));
   const go = (id: string) => {
     jumpTo(`workspace:${id}`);
@@ -230,15 +227,8 @@ export function WorkspacesPanel({ onClose, onCreate }: { onClose(): void; onCrea
               {w.name}
             </button>
             <span className="muted small">{[...world.cards.values()].filter((c) => c.workspaceId === w.id).length}枚</span>
-            <button
-              type="button"
-              className="link small"
-              onClick={() =>
-                window.confirm(`作業場「${w.name}」を閉じますか？置いた参照は消えますが、元の記憶はそのまま残ります。あとで戻せます。`) &&
-                void repo.put('workspace', { ...w, deletedAt: new Date().toISOString() }).then(() => notify('作業場を閉じました（下の一覧から戻せます）'))
-              }
-            >
-              閉じる
+            <button type="button" className="link small" onClick={() => void deleteWorkspace(w.id)}>
+              削除
             </button>
           </li>
         ))}
@@ -246,21 +236,9 @@ export function WorkspacesPanel({ onClose, onCreate }: { onClose(): void; onCrea
       <button type="button" onClick={onCreate}>
         今の場所に作業場を作る
       </button>
-      {!!removed?.length && (
-        <details>
-          <summary className="small">閉じた作業場（{removed.length}）</summary>
-          <ul className="plain">
-            {removed.map((w) => (
-              <li key={w.id} className="row small">
-                {w.name}
-                <button type="button" className="link" onClick={() => void repo.put('workspace', { ...w, deletedAt: null })}>
-                  戻す
-                </button>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
+      <h3 className="small">ゴミ箱の作業場</h3>
+      <TrashedWorkspaces />
+      <p className="muted small">削除しても元の記憶は残ります。消えるのは作業場と、そこに置いた参照だけです。</p>
     </Sheet>
   );
 }
