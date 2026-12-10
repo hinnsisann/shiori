@@ -4,7 +4,7 @@
 
 ## 現在地
 
-2.0（Thought Ocean）への作り直しをローカルで実装し、自動試験と開発 PC の内蔵ブラウザで主要な動線を確認した。**未公開**（公開中の https://hinnsisann.github.io/shiori/ は V1 本棚版のまま）。
+2.0（Thought Ocean）への作り直しを実装し、自動試験と開発 PC の内蔵ブラウザで主要な動線を確認した。2026-12-11 にコミット 6c1636a を push し、GitHub Pages（https://hinnsisann.github.io/shiori/ ）へ公開済み（Actions 成功、配信中の JS がローカルビルドと同一）。公開 URL では内蔵ブラウザで Service Worker の登録に失敗した（sw.js は 200 で取得でき、ローカルの本番ビルドでは登録・有効化に成功するため環境側の制約と推定。実ブラウザで要確認）。
 
 | 範囲 | 状態 | 備考 |
 | --- | --- | --- |
@@ -29,7 +29,7 @@
 4. 実機確認: Windows の Edge／Chrome でトラックパッド・ピンチ・キーボードのみの操作（T07/T31）、iPhone Safari（T25）、PC⇔iPhone 同期（T26）。
 5. 性能（T09/T32）: 1000 / 10000 件で LOD・描画時間を実測する。
 6. 公開版（GitHub Pages）から AI を使うには、Ollama 側で公開 URL を `OLLAMA_ORIGINS` に許可する必要がある（README）。
-7. 公開（push はユーザーの指示があってから）。
+7. 公開 URL を Windows の Edge／Chrome で開き、Service Worker の登録とオフライン再起動を確認する（T30）。
 
 ## 阻害要因
 
