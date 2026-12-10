@@ -6,11 +6,11 @@
 
 Phase 1〜6 の機能はローカルで実装済み。自動テスト・ローカルブラウザでの確認まで完了。
 Phase 0 と Phase 7 のうち実機・公開を伴う項目（iPhone Safari、Windows⇔iPhone 実同期、GitHub Pages 公開）は未実施。
-Git はローカル `git init` のみで、コミット・リモート設定・push はしていない。
+2026-12-10 に https://github.com/hinnsisann/shiori へ push し、GitHub Pages（https://hinnsisann.github.io/shiori/ ）で公開済み。ライセンスは未選択。
 
 | Phase | 状態 | 備考 |
 | --- | --- | --- |
-| 0 小規模検証 | 一部 | ローカル: IndexedDB 保存、添付、WebRTC 直結（同一ページ内ループバック）、Pages 用ビルド、オフライン起動。未: Pages 公開、iPhone 入力・添付、実機間 WebRTC |
+| 0 小規模検証 | 一部 | ローカル: IndexedDB 保存、添付、WebRTC 直結（同一ページ内ループバック）、オフライン起動。Pages 公開済み。未: iPhone 入力・添付、実機間 WebRTC |
 | 1 型・Repository・保存・改訂・添付・バックアップ・検索 | 完了（自動試験） | |
 | 2 PC本棚・全体俯瞰・ズーム・詳細・左ナビ | 完了（ローカル確認） | |
 | 3 モバイル記録・検索・閲覧、実同期 | 実装済み・実機未確認 | 狭幅ビューポートでのみ確認 |
@@ -22,7 +22,7 @@ Git はローカル `git init` のみで、コミット・リモート設定・p
 
 ## 未完了の MUST / 次の作業
 
-1. ユーザーの承認を得て初回コミット → GitHub 公開リポジトリ作成 → push → Pages を「GitHub Actions」で有効化（T11）。ライセンスはユーザーが選ぶ（SPEC 17）。
+1. ライセンスを選ぶ（SPEC 17、ユーザーが決定）。
 2. 公開 URL を iPhone Safari で開き T08（枠なし入力・標準キーボード・添付・オフライン記録）を確認。
 3. Windows PC ⇔ iPhone で T09（双方向作成、添付ハッシュ一致、重複なし、切断中保存→再接続、競合、削除）を確認。会場ネットワークで STUN なし／ありの両方を試す。
 4. T10 の容量不足・スキーマ移行（現在 schemaVersion 1 のみで移行経路の実例なし）を実機で確認。

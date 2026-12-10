@@ -3,6 +3,8 @@
 個人の外部記憶・思考空間。思いつきを記録し、時間軸の本棚に並べ、作業場で手で結び、構想として持ち出す。
 PC ブラウザ版と iPhone ブラウザ版（記録・検索・閲覧のみ）。データは各端末の IndexedDB にだけ保存され、端末間はサーバーを介さず WebRTC で直接同期する。
 
+公開URL: https://hinnsisann.github.io/shiori/
+
 仕様: [docs/SPEC.md](docs/SPEC.md) ／ 進捗: [docs/PROGRESS.md](docs/PROGRESS.md) ／ 判断: [docs/DECISIONS.md](docs/DECISIONS.md) ／ 試験: [docs/TEST_REPORT.md](docs/TEST_REPORT.md)
 
 ## ローカル起動
@@ -21,7 +23,7 @@ npm run dev
 
 ## GitHub Pages への公開
 
-1. 公開リポジトリを作り、このディレクトリを `main` ブランチとして push する。
+1. 公開リポジトリを作り、このディレクトリを `main` ブランチとして push する（現在: https://github.com/hinnsisann/shiori ）。
 2. リポジトリの Settings → Pages → Source を「GitHub Actions」にする。
 3. `main` への push ごとに [.github/workflows/pages.yml](.github/workflows/pages.yml) が検査→ビルド→公開する。
 
@@ -71,7 +73,7 @@ apps/web          React UI（PC: 本棚・作業場・シナプス・構想 / �
 
 ## 未実装・既知の不具合
 
-- iPhone 実機 Safari、Windows⇔iPhone 実同期、GitHub Pages 公開は**未確認**（[TEST_REPORT](docs/TEST_REPORT.md)）。
+- iPhone 実機 Safari、Windows⇔iPhone 実同期、第三者環境からの公開 URL 確認は**未確認**（[TEST_REPORT](docs/TEST_REPORT.md)）。
 - AI による関係候補・分析は未実装（意図的）。
 - iPhone→PC の応答コードは、PC のカメラ読取かコピー＆ペーストで渡す必要がある。
 - 添付の上限は1ファイル 200 MB（暫定）。端末の空き容量によってはそれ以下で失敗する。
