@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { NavLink, useNavigate } from 'react-router';
-import { Lightbulb, Network, Search, Settings, SquareDashedMousePointer } from 'lucide-react';
-import { SearchIndex, noteTitle } from '@shiori/core';
+import { Lightbulb, Network, Search, Settings, SquareDashedMousePointer, X } from 'lucide-react';
+import { SearchIndex, noteSummary, noteTitle } from '@shiori/core';
 import { STATUS_LABEL } from '@shiori/sync';
 import { Logo, Snippet } from '../app/components';
 import { useAttachments, useBookmarks, useCategories, useNotes, useSettings } from '../app/context';
@@ -76,14 +76,14 @@ function NavSearch() {
         }}
         onFocus={show}
       >
-        <Search size={20} />
+        <Search size={20} strokeWidth={1.7} />
       </button>
       <div className="nav-search-box" role="search">
         <input
           ref={input}
           type="search"
           value={query}
-          placeholder="メモを検索（Enterで一覧）"
+          placeholder="記憶を探す"
           aria-label="メモを検索"
           tabIndex={open ? 0 : -1}
           onFocus={show}
@@ -104,11 +104,16 @@ function NavSearch() {
               setActive((a) => Math.max(a - 1, -1));
             } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              if (hits[active]) go(`/note/${hits[active].note.id}`);
+              if (hits[active]) go(`/?note=${hits[active].note.id}`);
               else go(`/search?q=${encodeURIComponent(query)}`);
             }
           }}
         />
+        {open && (
+          <button type="button" className="icon-button nav-search-close" onMouseDown={(e) => e.preventDefault()} onClick={close} aria-label="検索を閉じる（Esc）" title="閉じる（Esc）">
+            <X size={16} />
+          </button>
+        )}
         {open && !hits.length && (
           <p className="nav-search-results nav-search-note muted small" role="status">
             {query.trim() ? '一致するメモはありません。語を減らすか、Enterで一覧を開いて期間の絞り込みを外してください。' : '本文・添付名から探します。空白区切りで複数語、Enterで一覧。'}
@@ -118,13 +123,13 @@ function NavSearch() {
           <ul className="nav-search-results" role="listbox" aria-label="検索候補">
             {hits.map(({ note, snippet }, i) => (
               <li key={note.id} role="option" aria-selected={i === active}>
-                <button type="button" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => go(`/note/${note.id}`)} className={i === active ? 'active' : ''}>
+                <button type="button" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => go(`/?note=${note.id}`)} className={i === active ? 'active' : ''}>
                   <strong>{noteTitle(note, byNote.get(note.id))}</strong>
-                  {snippet && <Snippet {...snippet} />}
+                  {snippet ? <Snippet {...snippet} /> : <span className="small muted">{noteSummary(note, byNote.get(note.id))}</span>}
                 </button>
               </li>
             ))}
-            <li className="muted small hint">↑↓で選択・Enterで開く／選択なしのEnterで一覧／Escで閉じる</li>
+            <li className="muted small hint">↑↓で選択・Enterで本棚の位置へ／選択なしのEnterで一覧／Esc</li>
           </ul>
         )}
       </div>
@@ -142,6 +147,7 @@ export function Nav() {
       <NavItem to="/" label="本棚（全期間の俯瞰）">
         <Logo />
       </NavItem>
+      <span className="nav-sep" aria-hidden="true" />
       <NavSearch />
       <NavItem
         to="/workspaces"
@@ -154,18 +160,18 @@ export function Nav() {
           }
         }}
       >
-        <SquareDashedMousePointer size={20} />
+        <SquareDashedMousePointer size={20} strokeWidth={1.7} />
       </NavItem>
       <NavItem to="/synapse" label="シナプス">
-        <Network size={20} />
+        <Network size={20} strokeWidth={1.7} />
       </NavItem>
       <NavItem to="/concepts" label="構想">
-        <Lightbulb size={20} />
+        <Lightbulb size={20} strokeWidth={1.7} />
       </NavItem>
       <div className="nav-bottom">
         <NavItem to="/settings" label={`設定・同期（${syncLabel}）`}>
           <span className="nav-settings">
-            <Settings size={20} />
+            <Settings size={20} strokeWidth={1.7} />
             <span className={`sync-dot sync-${sync.status}`} aria-hidden="true" />
           </span>
         </NavItem>

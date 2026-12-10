@@ -1,23 +1,33 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { Maximize2, Minus, PenLine, Plus, X } from 'lucide-react';
-import { buildStacks, compareNotes, formatDate, levelFor, monthIndex, monthRange, monthStart, notePositions, noteSummary, noteTitle } from '@shiori/core';
-import type { Attachment, Category, Note, RecallPick } from '@shiori/core';
-import { useAttachments, useBlobUrl, useCategories, useCompose, useNotes, useRepo, useSettings } from '../app/context';
+import { YEAR_COLUMNS_AFTER_MONTHS, compareNotes, formatDate, monthIndex, monthRange, monthStart, noteSummary, noteTitle, packShelf, shelfColumns, yearAligned } from '@shiori/core';
+import type { Attachment, Category, MonthRange, Note, RecallPick, ShelfColumn } from '@shiori/core';
+import { useAttachments, useBlobUrl, useBookmarks, useCategories, useCompose, useNotes, useRepo, useSettings } from '../app/context';
 import { previewKind } from '../app/files';
 import { dismissRecall, excludeFromRecall, useRecallPicks } from '../app/recall';
 
 /**
- * SHELF-01..05. Horizontal time axis, past on the left. Every month has the same
- * width; notes sit where their creation time falls and never move on edit.
- * Only the visible part is rendered.
+ * PC home: every note is a book on a shelf, in the column of the month (or,
+ * for long periods, the year) it was created. Columns have a fixed width per
+ * period whatever they hold, the past is on the left, and nothing moves on
+ * edit or resurfacing. Zooming in changes what a book shows, not where it is.
  */
-const ROW_PX = { dots: 18, titles: 30, cards: 156 } as const;
-const SLOT_PX = { dots: 18, titles: 176, cards: 236 } as const;
-const MAX_MONTH_PX = 60_000;
+type Level = 'spines' | 'titled' | 'covers';
+
+/** Month widths (px) where books start to carry a vertical title, then a face-out cover. */
+const TITLED_FROM = 300;
+const COVERS_FROM = 760;
+/** Below this month width, long periods switch to one column per year. */
+const YEAR_MODE_BELOW = 36;
+const MAX_MONTH_PX = 3000;
+const FOCUS_MONTH_PX = 420;
 const EDGE_PX = 48;
-/** Month width used when jumping to one note: inside the titles level, so the note is readable. */
-const FOCUS_MONTH_PX = 600;
+const PAD = 12;
+const LABEL_PX = 30;
+const FOOT_PX = 26;
+const BOARD_GAP = 16;
+const ANIMATE_MS = 280;
 
 interface View {
   w: number;
@@ -26,8 +36,31 @@ interface View {
   fit?: boolean;
 }
 
-/** Survives navigation inside one app session; a new launch starts at the full overview (SHELF-02). */
+interface Geometry {
+  bw: number;
+  /** Preferred book height; shortened when the shelves are closer together. */
+  bh: number;
+  /** Smallest height still worth drawing, which decides how many shelves fit. */
+  minBh: number;
+  gap: number;
+}
+
+/** Survives navigation inside one app session; a new launch starts at the full overview. */
 let sessionView: View | null = null;
+
+function geometry(level: Level, columnWidth: number): Geometry {
+  if (level === 'covers') return { bw: 156, bh: 118, minBh: 118, gap: 12 };
+  if (level === 'titled') return { bw: 26, bh: 170, minBh: 124, gap: 4 };
+  const bw = Math.max(3, Math.min(16, Math.round(columnWidth / 13)));
+  return { bw, bh: Math.min(64, Math.round(bw * 4.2)), minBh: Math.max(12, Math.round(bw * 2.2)), gap: bw >= 8 ? 3 : 1 };
+}
+
+/** Stable per note, so a book keeps its colour and height across reloads and devices. */
+function hashOf(id: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
 
 function useSize<T extends HTMLElement>() {
   const ref = useRef<T>(null);
@@ -41,53 +74,59 @@ function useSize<T extends HTMLElement>() {
   return [ref, size] as const;
 }
 
-function colorOf(note: Note, categories: Map<string, Category>): string | undefined {
-  return categories.get(note.categoryIds[0] ?? '')?.color;
+function topCategory(notes: Note[], categories: Map<string, Category>): string | undefined {
+  const counts = new Map<string, number>();
+  for (const n of notes) for (const id of n.categoryIds) counts.set(id, (counts.get(id) ?? 0) + 1);
+  let best: string | undefined;
+  for (const [id, count] of counts) if (!best || count > counts.get(best)!) best = id;
+  return best ? categories.get(best)?.name : undefined;
 }
 
-function Thumb({ attachments }: { attachments: Attachment[] | undefined }) {
+function CoverThumb({ attachments }: { attachments: Attachment[] | undefined }) {
   const image = attachments?.find((a) => previewKind(a.mime) === 'image');
   const url = useBlobUrl(image?.sha256);
-  return url ? <img className="card-thumb" src={url} alt="" loading="lazy" /> : null;
+  return url ? <img className="cover-thumb" src={url} alt="" loading="lazy" /> : null;
 }
 
-function RecallPanel({ picks, notes, byNote, open, onToggle }: { picks: RecallPick[]; notes: Map<string, Note>; byNote: Map<string, Attachment[]>; open: boolean; onToggle(): void }) {
+/** Resurfacing mode B: a small preview beside the highlighted books. Closing it keeps the highlight. */
+function RecallPanel({ picks, notes, byNote }: { picks: RecallPick[]; notes: Map<string, Note>; byNote: Map<string, Attachment[]> }) {
   const repo = useRepo();
   const navigate = useNavigate();
+  const [open, setOpen] = useState(true);
   const visible = picks.filter((p) => notes.has(p.noteId));
-  if (!visible.length) return null;
+  if (!visible.length || !open) return null;
   return (
-    <div className={`recall-panel ${open ? 'open' : ''}`}>
-      <button type="button" className="recall-toggle" onClick={onToggle} aria-expanded={open}>
-        再会 {visible.length}
-      </button>
-      {open && (
-        <ul>
-          {visible.map((p) => {
-            const note = notes.get(p.noteId)!;
-            return (
-              <li key={p.noteId}>
-                <button type="button" className="recall-open" onClick={() => navigate(`/note/${note.id}`)}>
-                  <strong>{noteTitle(note, byNote.get(note.id))}</strong>
-                  <span className="small">{noteSummary(note, byNote.get(note.id))}</span>
-                  <span className="muted small">
-                    {formatDate(note.createdAt, false)} ・ {p.reason}
-                  </span>
+    <aside className="recall-panel" aria-label="再会したメモ">
+      <header>
+        <span>再会 {visible.length}</span>
+        <button type="button" className="icon-button" onClick={() => setOpen(false)} aria-label="今回は閉じる">
+          <X size={14} />
+        </button>
+      </header>
+      <ul>
+        {visible.map((p) => {
+          const note = notes.get(p.noteId)!;
+          return (
+            <li key={p.noteId}>
+              <button type="button" className="recall-open" onClick={() => navigate(`/note/${note.id}`)}>
+                <strong className="small">{noteTitle(note, byNote.get(note.id))}</strong>
+                <span className="muted small">
+                  {formatDate(note.createdAt, false)} ・ {p.reason}
+                </span>
+              </button>
+              <div className="row small">
+                <button type="button" className="link" onClick={() => void dismissRecall(repo, note.id)}>
+                  今回は隠す
                 </button>
-                <div className="row small">
-                  <button type="button" className="link" onClick={() => void dismissRecall(repo, note.id)}>
-                    今回は隠す
-                  </button>
-                  <button type="button" className="link" onClick={() => void excludeFromRecall(repo, note.id)}>
-                    今後は再提示しない
-                  </button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </div>
+                <button type="button" className="link" onClick={() => void excludeFromRecall(repo, note.id)}>
+                  今後は再提示しない
+                </button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </aside>
   );
 }
 
@@ -99,19 +138,21 @@ export function Shelf() {
   const notes = useNotes();
   const { byNote } = useAttachments();
   const categories = useCategories();
+  const bookmarks = useBookmarks();
   const settings = useSettings();
   const picks = useRecallPicks();
   const [ref, size] = useSize<HTMLDivElement>();
   const [view, setView] = useState<View | null>(sessionView);
-  const [expanded, setExpanded] = useState<{ left: number; notes: Note[] } | null>(null);
-  const [recallOpen, setRecallOpen] = useState(settings.recallMode === 'gentle');
-  const drag = useRef<{ x: number; startX: number; moved: boolean } | null>(null);
-
-  useEffect(() => setRecallOpen(settings.recallMode === 'gentle'), [settings.recallMode]);
+  const [expanded, setExpanded] = useState<{ left: number; title: string; notes: Note[] } | null>(null);
+  const drag = useRef<{ x: number; startX: number } | null>(null);
+  const animation = useRef(0);
 
   const sorted = useMemo(() => (notes ? [...notes].sort(compareNotes) : []), [notes]);
-  const range = useMemo(() => monthRange(sorted, new Date()), [sorted]);
-  const positions = useMemo(() => notePositions(sorted, range), [sorted, range]);
+  const baseRange = useMemo(() => monthRange(sorted, new Date()), [sorted]);
+  const longRange = baseRange.count > YEAR_COLUMNS_AFTER_MONTHS;
+  const range = useMemo(() => (longRange ? yearAligned(baseRange) : baseRange), [baseRange, longRange]);
+  const monthColumns = useMemo(() => shelfColumns(sorted, range, 1), [sorted, range]);
+  const yearColumns = useMemo(() => (longRange ? shelfColumns(sorted, range, 12) : []), [sorted, range, longRange]);
   const byId = useMemo(() => new Map(sorted.map((n) => [n.id, n])), [sorted]);
   const recallReason = useMemo(() => new Map(picks.map((p) => [p.noteId, p.reason])), [picks]);
 
@@ -134,44 +175,73 @@ export function Shelf() {
     sessionView = view;
   }, [view]);
 
-  // Arriving from a note or search result: move to that note's period and mark it (UI_UX 04).
-  useEffect(() => {
-    if (!focusId || !size.width) return;
-    const i = sorted.findIndex((n) => n.id === focusId);
-    if (i < 0) return;
-    setView(clamp({ w: FOCUS_MONTH_PX, x: positions[i] * FOCUS_MONTH_PX - size.width / 2 }));
-    setExpanded(null);
-  }, [focusId, sorted, positions, size.width, clamp]);
+  /** Moves the camera smoothly so a zoom reads as approaching the same space. */
+  const animateTo = useCallback(
+    (target: View) => {
+      cancelAnimationFrame(animation.current);
+      const from = sessionView;
+      if (!from || !size.width || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return setView(target);
+      const half = size.width / 2;
+      const fromCenter = (from.x + half) / from.w;
+      const toCenter = (target.x + half) / target.w;
+      const started = performance.now();
+      const step = (now: number) => {
+        const t = Math.min(1, (now - started) / ANIMATE_MS);
+        const e = 1 - (1 - t) ** 3;
+        // Width interpolates geometrically so zooming feels even at every scale.
+        const w = from.w * (target.w / from.w) ** e;
+        setView(t < 1 ? { w, x: (fromCenter + (toCenter - fromCenter) * e) * w - half } : target);
+        if (t < 1) animation.current = requestAnimationFrame(step);
+      };
+      animation.current = requestAnimationFrame(step);
+    },
+    [size.width],
+  );
+  useEffect(() => () => cancelAnimationFrame(animation.current), []);
 
   const zoomAt = useCallback(
-    (factor: number, cx = size.width / 2) =>
-      setView((v) => {
-        if (!v) return v;
-        const next = clamp({ w: v.w * factor, x: 0 });
-        return clamp({ w: next.w, x: ((v.x + cx) * next.w) / v.w - cx });
-      }),
-    [clamp, size.width],
+    (factor: number, cx = size.width / 2, smooth = false) => {
+      const v = sessionView;
+      if (!v) return;
+      const next = clamp({ w: v.w * factor, x: 0 });
+      const target = clamp({ w: next.w, x: ((v.x + cx) * next.w) / v.w - cx });
+      if (smooth) animateTo(target);
+      else setView(target);
+    },
+    [clamp, size.width, animateTo],
   );
 
   const showMonths = useCallback(
     (first: number, months: number) => {
       const w = size.width / months;
-      setView(clamp({ w, x: first * w }));
+      animateTo(clamp({ w, x: first * w }));
       setExpanded(null);
     },
-    [clamp, size.width],
+    [clamp, size.width, animateTo],
   );
 
   const fitAll = () => {
-    setView({ w: fitW, x: 0, fit: true });
+    animateTo({ w: fitW, x: 0, fit: true });
     setExpanded(null);
   };
+
+  // Arriving from a note or a search result: move to that note's month and mark it.
+  const focusNote = focusId ? byId.get(focusId) : undefined;
+  useEffect(() => {
+    if (!focusNote || !size.width) return;
+    const month = monthIndex(range, new Date(focusNote.createdAt));
+    animateTo(clamp({ w: FOCUS_MONTH_PX, x: (month + 0.5) * FOCUS_MONTH_PX - size.width / 2 }));
+    setExpanded(null);
+    // Run when the target or the viewport changes, not on every edit of the data.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusNote?.id, size.width]);
 
   // Non-passive wheel listener: plain wheel scrolls through time, Ctrl+wheel / pinch zooms at the cursor.
   useEffect(() => {
     const el = ref.current!;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      cancelAnimationFrame(animation.current);
       setExpanded(null);
       if (e.ctrlKey || e.metaKey) {
         zoomAt(Math.exp(-e.deltaY * 0.002), e.clientX - el.getBoundingClientRect().left);
@@ -186,50 +256,41 @@ export function Shelf() {
 
   const w = view?.w ?? fitW;
   const x = view?.x ?? 0;
-  const level = levelFor(w);
-  const bodyHeight = Math.max(0, size.height - 36);
+  const yearMode = longRange && w < YEAR_MODE_BELOW;
+  const level: Level = yearMode || w < TITLED_FROM ? 'spines' : w < COVERS_FROM ? 'titled' : 'covers';
+  const columns = yearMode ? yearColumns : monthColumns;
+  const columnWidth = (yearMode ? 12 : 1) * w;
+  const visible = columns.filter((c) => c.start * w + columnWidth > x && c.start * w < x + size.width);
+  const g = geometry(level, columnWidth);
+  const perRow = Math.max(1, Math.floor((columnWidth - PAD * 2 + g.gap) / (g.bw + g.gap)));
+  // Shelves are spread evenly over the height; books shrink toward minBh before a column overflows.
+  const available = Math.max(0, size.height - LABEL_PX - FOOT_PX);
+  const maxRows = Math.max(1, Math.floor(available / (g.minBh + BOARD_GAP)));
+  const neededRows = Math.max(0, ...visible.map((c) => Math.ceil(c.notes.length / perRow)));
+  const rows = Math.min(maxRows, Math.max(4, neededRows));
+  const rowH = available / rows;
+  const bh = Math.max(g.minBh, Math.min(g.bh, Math.floor(rowH - BOARD_GAP - 6)));
 
-  const stacks = useMemo(() => (level === 'overview' ? [] : buildStacks(sorted, positions, w, SLOT_PX[level])), [sorted, positions, w, level]);
-  const counts = useMemo(() => {
-    const perMonth = Array.from({ length: range.count }, () => new Map<string, number>());
-    for (const note of sorted) {
-      const i = monthIndex(range, new Date(note.createdAt));
-      const key = note.categoryIds[0] ?? '';
-      perMonth[i]?.set(key, (perMonth[i].get(key) ?? 0) + 1);
+  // A year or less is binned by quarter month so the navigator shows the real distribution, not a few blocks.
+  const binsPerMonth = range.count <= 12 ? 4 : 1;
+  const totals = useMemo(() => {
+    const bins = new Array<number>(range.count * binsPerMonth).fill(0);
+    for (const c of monthColumns) {
+      const start = c.date.getTime();
+      const length = monthStart(range, c.start + 1).getTime() - start;
+      for (const n of c.notes) bins[c.start * binsPerMonth + Math.min(binsPerMonth - 1, Math.floor(((new Date(n.createdAt).getTime() - start) / length) * binsPerMonth))]++;
     }
-    return perMonth;
-  }, [sorted, range]);
-  const totals = useMemo(() => counts.map((m) => [...m.values()].reduce((a, b) => a + b, 0)), [counts]);
-  const maxCount = Math.max(1, ...totals);
-  const recallMonths = useMemo(() => new Set(picks.map((p) => byId.get(p.noteId)).filter(Boolean).map((n) => monthIndex(range, new Date(n!.createdAt)))), [picks, byId, range]);
-
-  const firstMonth = Math.max(0, Math.floor(x / w));
-  const lastMonth = Math.min(range.count - 1, Math.ceil((x + size.width) / w));
-  const visibleMonths: number[] = [];
-  for (let i = firstMonth; i <= lastMonth; i++) visibleMonths.push(i);
-
-  const visibleStacks = useMemo(() => {
-    if (level === 'overview') return [];
-    const slot = SLOT_PX[level];
-    let lo = 0;
-    let hi = stacks.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (stacks[mid].x + slot < x - 200) lo = mid + 1;
-      else hi = mid;
-    }
-    const out = [];
-    for (let i = lo; i < stacks.length && stacks[i].x <= x + size.width + 200; i++) out.push(stacks[i]);
-    return out;
-  }, [stacks, level, x, size.width]);
+    return bins;
+  }, [monthColumns, range, binsPerMonth]);
+  const currentMonth = monthIndex(range, new Date());
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.target !== e.currentTarget) return;
     const step = size.width * 0.2;
     if (e.key === 'ArrowRight') setView((v) => v && clamp({ ...v, x: v.x + step }));
     else if (e.key === 'ArrowLeft') setView((v) => v && clamp({ ...v, x: v.x - step }));
-    else if (e.key === '+' || e.key === '=') zoomAt(1.5);
-    else if (e.key === '-') zoomAt(1 / 1.5);
+    else if (e.key === '+' || e.key === '=') zoomAt(1.5, undefined, true);
+    else if (e.key === '-') zoomAt(1 / 1.5, undefined, true);
     else if (e.key === '0') fitAll();
     else if (e.key === 'Home') setView((v) => v && clamp({ ...v, x: 0 }));
     else if (e.key === 'End') setView((v) => v && clamp({ ...v, x: Infinity }));
@@ -237,253 +298,252 @@ export function Shelf() {
     e.preventDefault();
   };
 
-  const yearLabelEvery = Math.max(1, Math.ceil(40 / (w * 12)));
-  const now = new Date();
-  const currentMonth = monthIndex(range, now);
-
-  // Category and resurfacing are also stated in words, not only by colour (UI_UX 02).
+  // Category, bookmark and resurfacing are stated in words too, not only by colour or marks.
   const label = (n: Note) => {
     const category = categories.get(n.categoryIds[0] ?? '')?.name;
-    return `${noteTitle(n, byNote.get(n.id))}（${formatDate(n.createdAt)}${category ? `・${category}` : ''}）${recallReason.has(n.id) ? ` — 再会: ${recallReason.get(n.id)}` : ''}`;
+    const extra = [category, bookmarks.has(n.id) ? '栞' : '', recallReason.has(n.id) ? `再会: ${recallReason.get(n.id)}` : ''].filter(Boolean).join('・');
+    return `${noteTitle(n, byNote.get(n.id))}（${formatDate(n.createdAt)}${extra ? `・${extra}` : ''}）`;
   };
 
-  const renderItem = (n: Note, top: number) => {
-    const recall = (recallReason.has(n.id) ? ' recall' : '') + (n.id === focusId ? ' focus' : '');
-    const color = colorOf(n, categories);
-    const common = { title: label(n), 'aria-label': label(n), onClick: () => navigate(`/note/${n.id}`) };
-    if (level === 'dots') return <button key={n.id} type="button" {...common} className={`shelf-dot${recall}`} style={{ top, background: color }} />;
-    if (level === 'titles')
+  const columnTitle = (c: ShelfColumn) => {
+    const y = c.date.getFullYear();
+    if (c.span === 12) return `${y}年`;
+    return c.date.getMonth() === 0 || c.start === 0 ? `${y}年${c.date.getMonth() + 1}月` : `${c.date.getMonth() + 1}月`;
+  };
+
+  const period = visible.length ? [visible[0].date.getFullYear(), visible[visible.length - 1].date.getFullYear()] : null;
+
+  const renderBook = (n: Note, left: number, top: number) => {
+    const h = hashOf(n.id);
+    const color = `var(--book-${(h % 6) + 1})`;
+    const classes = `book ${level === 'covers' ? 'cover' : 'spine'}${recallReason.has(n.id) ? ' recall' : ''}${n.id === focusId ? ' focus' : ''}`;
+    const common = { type: 'button' as const, className: classes, title: label(n), 'aria-label': label(n), onClick: () => navigate(`/note/${n.id}`) };
+    const ribbon = bookmarks.has(n.id) && <span className="book-ribbon" aria-hidden="true" />;
+    if (level === 'covers') {
+      const files = byNote.get(n.id);
       return (
-        <button key={n.id} type="button" {...common} className={`shelf-chip${recall}`} style={{ top, borderLeftColor: color }}>
-          {noteTitle(n, byNote.get(n.id))}
+        <button key={n.id} {...common} style={{ left, top, width: g.bw, height: bh, ['--book' as string]: color }}>
+          {ribbon}
+          <CoverThumb attachments={files} />
+          <span className="cover-title">{noteTitle(n, files)}</span>
+          <span className="cover-rule" />
+          <span className="cover-summary">{noteSummary(n, files)}</span>
+          <span className="cover-date">
+            {formatDate(n.createdAt, false)}
+            {n.demo ? '・デモ' : ''}
+          </span>
         </button>
       );
+    }
+    // A small, fixed height difference per note keeps a row looking like real spines.
+    const height = Math.round(bh * (1 - (Math.floor(h / 6) % 4) * 0.05));
     return (
-      <button key={n.id} type="button" {...common} className={`shelf-card${recall}`} style={{ top, borderTopColor: color }}>
-        <Thumb attachments={byNote.get(n.id)} />
-        <span className="card-title">
-          {noteTitle(n, byNote.get(n.id))}
-          {n.demo && <span className="badge">デモ</span>}
-        </span>
-        <span className="card-summary">{noteSummary(n, byNote.get(n.id))}</span>
-        <span className="card-date">{formatDate(n.createdAt)}</span>
+      <button key={n.id} {...common} style={{ left, top: top + bh - height, width: g.bw, height, background: color }}>
+        {ribbon}
+        {level === 'titled' && <span className="book-spine-title">{noteTitle(n, byNote.get(n.id))}</span>}
+        {g.bw >= 8 && <span className="book-mark" />}
       </button>
+    );
+  };
+
+  const renderColumn = (c: ShelfColumn) => {
+    const left = c.start * w - x;
+    const { rows: packed, hidden } = packShelf(c.notes, perRow, rows);
+    const slotX = (j: number) => PAD + j * (g.bw + g.gap);
+    // Books stand on the board at the bottom of each shelf.
+    const rowTop = (r: number) => LABEL_PX + (r + 1) * rowH - BOARD_GAP / 2 - bh;
+    const shown = c.notes.length - hidden.length;
+    const category = columnWidth >= 80 ? topCategory(c.notes, categories) : undefined;
+    // A column cut off on the left keeps its label readable at the view's edge.
+    const inset = Math.min(Math.max(0, -left), Math.max(0, columnWidth - 90));
+    const isNow = c.span === 1 ? c.start === currentMonth : c.date.getFullYear() === new Date().getFullYear();
+    return (
+      <div key={`${c.span}-${c.start}`} className={`shelf-column ${c.start === 0 ? 'first' : ''}`} style={{ left, width: columnWidth }}>
+        <button
+          type="button"
+          className={`column-label ${isNow ? 'now' : ''}`}
+          style={{ marginLeft: inset }}
+          onClick={() => (c.span === 12 ? showMonths(c.start, 12) : showMonths(Math.max(0, c.start - 1), 3))}
+          aria-label={`${columnTitle(c)}、${c.notes.length}件。近づく`}
+        >
+          {columnTitle(c)}
+        </button>
+        {Array.from({ length: rows }, (_, r) => (
+          <span key={r} className="shelf-board" style={{ left: PAD / 2, right: PAD / 2, top: rowTop(r) + bh + 1 }} />
+        ))}
+        {packed.map((row, r) => row.map((n, j) => renderBook(n, slotX(j), rowTop(r))))}
+        {!!hidden.length && (
+          <button
+            type="button"
+            className="book more"
+            style={{ left: slotX(shown % perRow), top: rowTop(Math.floor(shown / perRow)), width: g.bw, height: bh }}
+            title={`ほか${hidden.length}件`}
+            aria-label={`${columnTitle(c)}のほか${hidden.length}件を表示`}
+            onClick={() => (c.span === 12 ? showMonths(c.start, 12) : setExpanded({ left: Math.max(0, left), title: columnTitle(c), notes: c.notes }))}
+          >
+            {g.bw >= 18 ? `+${hidden.length}` : ''}
+          </button>
+        )}
+        {category && (
+          <span className="column-foot" style={{ marginLeft: inset }}>
+            {category}
+          </span>
+        )}
+      </div>
     );
   };
 
   return (
     <div className="shelf">
-      <header className="shelf-toolbar">
-        <h1 className="shelf-title">本棚</h1>
-        <button type="button" className="primary" onClick={compose} title="新しいメモ（N）">
-          <PenLine size={15} /> 新しいメモ
-        </button>
-        <div className="row">
-          <button type="button" className="icon-button" onClick={() => zoomAt(1 / 1.6)} aria-label="縮小（-）" title="縮小（-）">
-            <Minus size={18} />
+      <header className="shelf-head">
+        <div className="shelf-brand">
+          <h1>ShiOri.</h1>
+          <p className="shelf-period">{period && (period[0] === period[1] ? `${period[0]}年` : `${period[0]}年〜${period[1]}年`)}</p>
+        </div>
+        <div className="shelf-controls">
+          <button type="button" className="icon-button" onClick={compose} aria-label="新しいメモ（N）" title="新しいメモ（N）">
+            <PenLine size={17} strokeWidth={1.7} />
           </button>
-          <button type="button" className="icon-button" onClick={() => zoomAt(1.6)} aria-label="拡大（+）" title="拡大（+）">
-            <Plus size={18} />
+          <span className="sep" aria-hidden="true" />
+          <button type="button" className="icon-button" onClick={fitAll} aria-label="全体俯瞰（0）" title="全体俯瞰（0）">
+            <Maximize2 size={15} strokeWidth={1.7} />
           </button>
-          <button type="button" onClick={fitAll} title="全期間を表示（0）">
-            <Maximize2 size={14} /> 全体
+          <button type="button" className="icon-button" onClick={() => zoomAt(1 / 1.6, undefined, true)} aria-label="縮小（-）" title="縮小（-）">
+            <Minus size={17} strokeWidth={1.7} />
           </button>
-          <label className="month-jump">
-            <span className="visually-hidden">年月へ移動</span>
-            <input
-              type="month"
-              min={`${range.startYear}-${String(range.startMonth + 1).padStart(2, '0')}`}
-              onChange={(e) => {
-                if (!e.target.value) return;
-                const [y, m] = e.target.value.split('-').map(Number);
-                showMonths(monthIndex(range, new Date(y, m - 1, 1)) - 1, 3);
-              }}
-            />
-          </label>
-          <button type="button" onClick={() => showMonths(currentMonth - 2, 3)}>
-            今月
+          <button type="button" className="icon-button" onClick={() => zoomAt(1.6, undefined, true)} aria-label="拡大（+）" title="拡大（+）">
+            <Plus size={17} strokeWidth={1.7} />
           </button>
         </div>
-        <span className="muted small">
-          {sorted.length}件 ・ {range.startYear}年{range.startMonth + 1}月〜 ・ ホイールで移動、Ctrl+ホイールで拡大
-        </span>
-        <RecallPanel picks={picks} notes={byId} byNote={byNote} open={recallOpen} onToggle={() => setRecallOpen((o) => !o)} />
       </header>
 
       <div
         ref={ref}
         className={`shelf-view level-${level}`}
         tabIndex={0}
-        aria-label="時間軸。左右キーで移動、+と-で拡大縮小、0で全体"
+        aria-label="時間軸の本棚。左右キーで移動、+と-で拡大縮小、0で全体"
         onKeyDown={onKeyDown}
         onPointerDown={(e) => {
-          if ((e.target as HTMLElement).closest('button')) return;
-          drag.current = { x: e.clientX, startX: x, moved: false };
+          if ((e.target as HTMLElement).closest('button, .recall-panel, .stack-popover')) return;
+          cancelAnimationFrame(animation.current);
+          drag.current = { x: e.clientX, startX: x };
           e.currentTarget.setPointerCapture(e.pointerId);
         }}
         onPointerMove={(e) => {
           const d = drag.current;
-          if (!d) return;
-          if (Math.abs(e.clientX - d.x) > 3) d.moved = true;
-          setView((v) => v && clamp({ ...v, x: d.startX - (e.clientX - d.x) }));
+          if (d) setView((v) => v && clamp({ ...v, x: d.startX - (e.clientX - d.x) }));
         }}
         onPointerUp={() => (drag.current = null)}
       >
-        <div className="shelf-ruler" aria-hidden="true">
-          {visibleMonths.map((i) => {
-            const date = monthStart(range, i);
-            const isYear = date.getMonth() === 0 || i === 0;
-            const showYear = isYear && date.getFullYear() % yearLabelEvery === 0;
-            const showMonth = w >= 34;
-            if (!showYear && !showMonth) return null;
-            return (
-              <span key={i} className={`ruler-mark ${isYear ? 'year' : ''} ${i === currentMonth ? 'now' : ''}`} style={{ left: i * w - x }}>
-                {showYear ? `${date.getFullYear()}年` : ''}
-                {showMonth && (w >= 60 || !showYear) ? `${date.getMonth() + 1}月` : ''}
+        {visible.map(renderColumn)}
+
+        {expanded && (
+          <div className="stack-popover" style={{ left: Math.min(expanded.left, size.width - 320) }} role="dialog" aria-label={`${expanded.title}のメモ`}>
+            <header>
+              <span className="small">
+                {expanded.title}・{expanded.notes.length}件
               </span>
-            );
-          })}
-        </div>
-
-        <div className="shelf-body" style={{ height: bodyHeight }}>
-          {visibleMonths.map((i) => (
-            <div key={i} className={`month-band ${i % 2 ? 'odd' : ''} ${totals[i] ? '' : 'empty'}`} style={{ left: i * w - x, width: w }} />
-          ))}
-
-          {level === 'overview' &&
-            visibleMonths.map((i) => {
-              if (!totals[i]) return null;
-              // 8px per note while everything fits; otherwise scale to the busiest month.
-              const available = bodyHeight - 40;
-              const h = maxCount * 8 <= available ? totals[i] * 8 : Math.max(3, (totals[i] / maxCount) * available);
-              const barWidth = Math.max(2, Math.min(w - 2, 22));
-              let offset = 0;
-              const date = monthStart(range, i);
-              return (
-                <button
-                  key={i}
-                  type="button"
-                  className={`density ${recallMonths.has(i) ? 'recall' : ''}`}
-                  style={{ left: i * w - x + (w - barWidth) / 2, width: barWidth, height: h, bottom: 8 }}
-                  title={`${date.getFullYear()}年${date.getMonth() + 1}月：${totals[i]}件${recallMonths.has(i) ? '（再会するメモあり）' : ''}`}
-                  aria-label={`${date.getFullYear()}年${date.getMonth() + 1}月、${totals[i]}件。拡大する`}
-                  onClick={() => showMonths(i - 1, 3)}
-                >
-                  {[...counts[i].entries()].map(([cat, count]) => {
-                    const segment = (count / totals[i]) * h;
-                    const el = <span key={cat} style={{ bottom: offset, height: segment, background: categories.get(cat)?.color }} />;
-                    offset += segment;
-                    return el;
-                  })}
-                </button>
-              );
-            })}
-
-          {level !== 'overview' &&
-            visibleStacks.map((stack) => {
-              const row = ROW_PX[level];
-              const maxRows = Math.max(1, Math.floor((bodyHeight - 16) / row));
-              const overflow = stack.notes.length > maxRows;
-              const shown = overflow ? stack.notes.slice(0, maxRows - 1) : stack.notes;
-              const hidden = stack.notes.length - shown.length;
-              const hiddenRecall = overflow && stack.notes.slice(maxRows - 1).some((n) => recallReason.has(n.id));
-              return (
-                <div key={stack.slot} className="stack" style={{ left: stack.x - x, width: SLOT_PX[level] }}>
-                  {shown.map((n, i) => renderItem(n, 8 + i * row))}
-                  {overflow && (
-                    <button
-                      type="button"
-                      className={`stack-more ${hiddenRecall ? 'recall' : ''}`}
-                      style={{ top: 8 + (maxRows - 1) * row }}
-                      onClick={() => setExpanded({ left: stack.x - x, notes: stack.notes })}
-                      aria-label={`ほか${hidden}件を一覧で表示`}
-                    >
-                      +{hidden}
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-
-          {expanded && (
-            <div className="stack-popover" style={{ left: Math.min(Math.max(8, expanded.left), size.width - 320) }} role="dialog" aria-label="この時期のメモ">
-              <header>
-                <span className="small">{expanded.notes.length}件</span>
-                <button type="button" className="icon-button" onClick={() => setExpanded(null)} aria-label="閉じる" autoFocus>
-                  <X size={16} />
-                </button>
-              </header>
-              <ul onKeyDown={(e) => e.key === 'Escape' && setExpanded(null)}>
-                {expanded.notes.map((n) => (
-                  <li key={n.id}>
-                    <button type="button" className={recallReason.has(n.id) ? 'recall' : ''} onClick={() => navigate(`/note/${n.id}`)}>
-                      <span>{noteTitle(n, byNote.get(n.id))}</span>
-                      <span className="muted small">{formatDate(n.createdAt)}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {notes && !notes.length && (
-            <div className="shelf-empty">
-              <button type="button" onClick={compose}>
-                最初の記憶を記録する
+              <button type="button" className="icon-button" onClick={() => setExpanded(null)} aria-label="閉じる" autoFocus>
+                <X size={16} />
               </button>
-            </div>
-          )}
-        </div>
+            </header>
+            <ul onKeyDown={(e) => e.key === 'Escape' && setExpanded(null)}>
+              {expanded.notes.map((n) => (
+                <li key={n.id}>
+                  <button type="button" className={recallReason.has(n.id) ? 'recall' : ''} onClick={() => navigate(`/note/${n.id}`)}>
+                    <span>{noteTitle(n, byNote.get(n.id))}</span>
+                    <span className="muted small">{formatDate(n.createdAt)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {settings.recallMode === 'gentle' && <RecallPanel picks={picks} notes={byId} byNote={byNote} />}
+
+        {notes && !notes.length && (
+          <div className="shelf-empty">
+            <button type="button" onClick={compose}>
+              最初の記憶を記録する
+            </button>
+          </div>
+        )}
       </div>
 
-      <Navigator totals={totals} maxCount={maxCount} view={{ w, x }} width={size.width} recallMonths={recallMonths} onJump={(center) => setView((v) => v && clamp({ ...v, x: center * range.count * v.w - size.width / 2 }))} />
+      <div>
+        <p className="shelf-axis" aria-hidden="true">
+          <span>過去</span>
+          <span>› 現在</span>
+        </p>
+        <Navigator
+          totals={totals}
+          binsPerMonth={binsPerMonth}
+          view={{ w, x }}
+          width={size.width}
+          range={range}
+          onJump={(fraction) => setView((v) => v && clamp({ ...v, x: fraction * range.count * v.w - size.width / 2 }))}
+          onFit={fitAll}
+        />
+      </div>
     </div>
   );
 }
 
-/** Bottom overview of the whole period with the visible window marked; click or drag to move. */
-function Navigator({ totals, maxCount, view, width, recallMonths, onJump }: { totals: number[]; maxCount: number; view: View; width: number; recallMonths: Set<number>; onJump(fraction: number): void }) {
+/** Real note counts per month; months in view are drawn darker. Click or drag to move. */
+function Navigator({ totals, binsPerMonth, view, width, range, onJump, onFit }: { totals: number[]; binsPerMonth: number; view: View; width: number; range: MonthRange; onJump(fraction: number): void; onFit(): void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const first = (view.x / view.w) * binsPerMonth;
+  const last = ((view.x + width) / view.w) * binsPerMonth;
   useEffect(() => {
     const el = canvas.current;
     if (!el || !width) return;
     const ratio = window.devicePixelRatio || 1;
     el.width = width * ratio;
-    el.height = 32 * ratio;
+    el.height = 40 * ratio;
     const ctx = el.getContext('2d')!;
     ctx.scale(ratio, ratio);
     const style = getComputedStyle(el);
-    ctx.globalAlpha = 0.55;
-    ctx.fillStyle = style.getPropertyValue('--muted').trim() || '#888';
+    const active = style.getPropertyValue('--sage').trim() || '#789475';
+    const inactive = style.getPropertyValue('--inactive').trim() || '#ced2c8';
+    const max = Math.max(1, ...totals);
     const step = width / totals.length;
+    const barWidth = Math.max(1, Math.min(step * 0.7, 40));
     totals.forEach((count, i) => {
       if (!count) return;
-      const h = Math.max(2, (count / maxCount) * 26);
-      ctx.fillRect(i * step, 30 - h, Math.max(1, step - 0.5), h);
+      const h = Math.max(2, (count / max) * 38);
+      ctx.fillStyle = i + 1 > first && i < last ? active : inactive;
+      ctx.fillRect(i * step + (step - barWidth) / 2, 40 - h, barWidth, h);
     });
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = style.getPropertyValue('--highlight').trim() || '#c9a85a';
-    for (const i of recallMonths) ctx.fillRect(i * step + step / 2 - 1.5, 0, 3, 3);
-  }, [totals, maxCount, width, recallMonths]);
-  const total = totals.length * view.w;
-  const left = (view.x / total) * width;
-  const span = (width / total) * width;
+  }, [totals, width, first, last]);
+  const stamp = (index: number) => {
+    const d = monthStart(range, index);
+    return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}`;
+  };
   const jump = (e: React.PointerEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     onJump((e.clientX - rect.left) / rect.width);
   };
   return (
-    <div
-      className="navigator"
-      onPointerDown={(e) => {
-        e.currentTarget.setPointerCapture(e.pointerId);
-        jump(e);
-      }}
-      onPointerMove={(e) => e.buttons === 1 && jump(e)}
-      aria-hidden="true"
-    >
-      <canvas ref={canvas} style={{ width, height: 32 }} />
-      <div className="navigator-window" style={{ left, width: Math.max(4, span) }} />
+    <div className="navigator">
+      <div
+        className="navigator-bars"
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          jump(e);
+        }}
+        onPointerMove={(e) => e.buttons === 1 && jump(e)}
+        aria-hidden="true"
+      >
+        <canvas ref={canvas} style={{ width, height: 40 }} />
+      </div>
+      <div className="navigator-foot">
+        <span>{stamp(0)}</span>
+        <span className="end">{stamp(range.count - 1)}</span>
+        <button type="button" onClick={onFit}>
+          全体俯瞰
+        </button>
+      </div>
     </div>
   );
 }

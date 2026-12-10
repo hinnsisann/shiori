@@ -4,15 +4,28 @@
   --bg: #f0eee8;
   --fg: #33372e;
   --surface: #f7f6f2;
-  --muted: #625d54;
-  --line: #c3bbae;
+  --muted: #746b60;
+  --line: #d9d5cc;
   --line-strong: #8a8476;
   --accent: #526b4c;
-  --accent-weak: #e2e6da;
+  --accent-weak: #e1e7dc;
   --highlight: #c9a85a;
   --danger: #9a4b3f;
   --node: #8b8d80;
   --mark: #efe2b8;
+  /* Home shelf (PC home spec 4.1). Book colours are fixed per note id. */
+  --sidebar: #e7e3db;
+  --nav-ink: #484139;
+  --strong: #384538;
+  --shelf: #beb9ad;
+  --inactive: #ced2c8;
+  --sage: #789475;
+  --book-1: #b3c0ae;
+  --book-2: #d9cdb9;
+  --book-3: #cbd3c7;
+  --book-4: #899d88;
+  --book-5: #d5d0c3;
+  --book-6: #b5c4c2;
   color-scheme: light;
 }
 [data-theme='wakaba'] {
@@ -28,6 +41,18 @@
   --danger: #93493c;
   --node: #7f8c79;
   --mark: #e8e0b4;
+  --sidebar: #d6ddd0;
+  --nav-ink: #384538;
+  --strong: #2f3d2f;
+  --shelf: #aab5a3;
+  --inactive: #c3ccbd;
+  --sage: #6f8a68;
+  --book-1: #a9b9a3;
+  --book-2: #cfc6ae;
+  --book-3: #bcc8b6;
+  --book-4: #7f957b;
+  --book-5: #c9c6b4;
+  --book-6: #a8bcb8;
 }
 [data-theme='tomoshibi'] {
   --bg: #2c302c;
@@ -42,6 +67,18 @@
   --danger: #e09584;
   --node: #a49c84;
   --mark: #5c5230;
+  --sidebar: #262a26;
+  --nav-ink: #e6dcc1;
+  --strong: #f0e5cb;
+  --shelf: #6d7366;
+  --inactive: #4a504a;
+  --sage: #a3b38e;
+  --book-1: #5f6e5b;
+  --book-2: #7a705c;
+  --book-3: #5c665a;
+  --book-4: #8a9a7e;
+  --book-5: #6e6a5e;
+  --book-6: #5b6b69;
   color-scheme: dark;
 }
 [data-theme='shiori'] {
@@ -57,6 +94,18 @@
   --danger: #974a3d;
   --node: #958a7b;
   --mark: #ecdcb2;
+  --sidebar: #ddd8ce;
+  --nav-ink: #484139;
+  --strong: #3d352d;
+  --shelf: #b3ab9d;
+  --inactive: #cdc7bb;
+  --sage: #8f8068;
+  --book-1: #c2b8a6;
+  --book-2: #d6c9b1;
+  --book-3: #c9c4b6;
+  --book-4: #9a8b76;
+  --book-5: #cfc8b8;
+  --book-6: #b6b9ad;
 }
 
 * {
@@ -372,9 +421,14 @@ details > summary {
   align-items: center;
   gap: 0.35rem;
   padding: 0.75rem 0;
-  border-right: 1px solid var(--line);
-  background: var(--bg);
+  background: var(--sidebar);
   z-index: 20;
+}
+.nav-sep {
+  width: 22px;
+  height: 1px;
+  background: var(--shelf);
+  margin: 0.35rem 0 0.5rem;
 }
 .nav-item {
   width: 40px;
@@ -382,7 +436,7 @@ details > summary {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--fg);
+  color: var(--nav-ink);
   border: 1px solid transparent;
   border-radius: 3px;
   background: none;
@@ -390,11 +444,11 @@ details > summary {
   position: relative;
 }
 .nav-item:hover {
-  border-color: var(--line-strong);
+  background: color-mix(in srgb, var(--accent-weak) 60%, transparent);
 }
 .nav-item.active {
   background: var(--accent-weak);
-  color: var(--accent);
+  color: var(--strong);
 }
 .nav-item[data-tip]:hover::after,
 .nav-item[data-tip]:focus-visible::after {
@@ -411,10 +465,6 @@ details > summary {
   border-radius: 2px;
   pointer-events: none;
   z-index: 30;
-}
-.nav-compose {
-  border-color: var(--line-strong);
-  margin-bottom: 0.5rem;
 }
 .nav-bottom {
   margin-top: auto;
@@ -454,15 +504,16 @@ details > summary {
   top: 0;
   width: 0;
   overflow: hidden;
-  transition: width 160ms ease;
+  transition: width 200ms ease;
   z-index: 25;
 }
 .nav-search.open .nav-search-box {
-  width: 360px;
+  width: 340px;
   overflow: visible;
 }
 .nav-search-box input {
-  width: 360px;
+  width: 340px;
+  padding-right: 2.2rem;
   height: 40px;
   border-color: var(--line-strong);
 }
@@ -497,7 +548,21 @@ details > summary {
 .nav-search-note {
   margin: 0;
   padding: 0.5rem 0.6rem;
-  width: 360px;
+  width: 340px;
+}
+/* The panel already names itself; its own close button replaces the browser's clear button. */
+.nav-search.open .nav-item[data-tip]::after {
+  display: none;
+}
+.nav-search-box input::-webkit-search-cancel-button {
+  display: none;
+}
+.nav-search-close {
+  position: absolute;
+  top: 6px;
+  left: 304px;
+  width: 28px;
+  height: 28px;
 }
 .nav-search-results .hint {
   padding: 0.3rem 0.5rem;
@@ -565,34 +630,56 @@ details > summary {
   white-space: nowrap;
 }
 
-/* shelf */
+/* shelf: the home bookshelf along the time axis (PC home spec) */
 .shelf {
   height: 100%;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-width: 0;
 }
-.shelf-toolbar {
+.shelf-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 1.1rem 1.5rem 0.75rem;
   gap: 1rem;
-  padding: 0.6rem 1rem;
-  border-bottom: 1px solid var(--line);
-  flex-wrap: wrap;
 }
-.shelf-title {
-  font-size: 1.1rem;
+.shelf-brand h1 {
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.1;
   margin: 0;
 }
-.month-jump input {
-  padding: 0.2rem 0.4rem;
+.shelf-period {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 0.3rem;
+}
+.shelf-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+.shelf-controls .icon-button {
+  width: 34px;
+  height: 34px;
+  border: none;
+  color: var(--nav-ink);
+}
+.shelf-controls .sep {
+  width: 1px;
+  height: 18px;
+  background: var(--line);
+  margin: 0 0.35rem;
 }
 .shelf-view {
-  flex: 1;
   position: relative;
   overflow: hidden;
   touch-action: none;
   cursor: grab;
   user-select: none;
+  margin: 0 1.5rem;
 }
 .shelf-view:active {
   cursor: grabbing;
@@ -600,126 +687,211 @@ details > summary {
 .shelf-view:focus-visible {
   outline-offset: -2px;
 }
-.shelf-ruler {
-  height: 36px;
-  position: relative;
-  border-bottom: 1px solid var(--line);
-}
-.ruler-mark {
+.shelf-column {
   position: absolute;
   top: 0;
-  height: 36px;
-  padding: 8px 0 0 4px;
-  font-size: 0.75rem;
-  color: var(--muted);
+  bottom: 0;
   border-left: 1px solid var(--line);
+}
+.shelf-column.first {
+  border-left-color: transparent;
+}
+.column-label {
+  position: absolute;
+  top: 4px;
+  left: 10px;
+  font-size: 13px;
+  color: var(--fg);
+  background: none;
+  border: none;
+  padding: 0 0.2rem;
   white-space: nowrap;
 }
-.ruler-mark.year {
-  color: var(--fg);
+.column-label:hover {
+  color: var(--strong);
+  text-decoration: underline;
+}
+.column-label.now {
   font-weight: 600;
-  border-left-color: var(--line-strong);
 }
-.ruler-mark.now {
-  color: var(--accent);
-}
-.shelf-body {
-  position: relative;
-}
-.month-band {
+.column-foot {
   position: absolute;
-  top: 0;
-  bottom: 0;
-}
-.month-band.odd {
-  background: color-mix(in srgb, var(--surface) 55%, transparent);
-}
-.density {
-  position: absolute;
-  padding: 0;
-  border: none;
-  border-radius: 0;
-  background: var(--line-strong);
-  overflow: hidden;
-}
-.density span {
-  position: absolute;
-  left: 0;
-  right: 0;
-  display: block;
-}
-.density.recall::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: var(--highlight);
-}
-.stack {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-}
-.shelf-dot {
-  position: absolute;
-  left: 4px;
-  width: 11px;
-  height: 11px;
-  padding: 0;
-  border-radius: 50%;
-  border: none;
-  background: var(--node);
-}
-.shelf-dot.recall {
-  box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--highlight);
-}
-.shelf-chip {
-  position: absolute;
-  left: 4px;
+  bottom: 4px;
+  left: 12px;
   right: 6px;
-  height: 25px;
-  display: block;
-  text-align: left;
+  font-size: 12px;
+  color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.8rem;
-  padding: 0.15rem 0.4rem;
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--node);
-  border-radius: 2px;
-  background: var(--surface);
 }
-.shelf-chip.recall,
-.shelf-card.recall {
-  border-color: var(--highlight);
-  background: color-mix(in srgb, var(--mark) 45%, var(--surface));
+.shelf-board {
+  position: absolute;
+  height: 2px;
+  background: var(--shelf);
 }
-/* The note reached from its detail or a search result: outlined in the action colour, distinct from resurfacing. */
-.shelf-dot.focus,
-.shelf-chip.focus,
-.shelf-card.focus {
-  outline: 2px solid var(--accent);
+.book {
+  position: absolute;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--fg) 10%, transparent);
+  border-radius: 1px;
+  overflow: hidden;
+  cursor: pointer;
+  transition: outline-color 120ms ease;
+}
+.book:hover {
+  border-color: color-mix(in srgb, var(--fg) 35%, transparent);
+}
+.book-mark {
+  position: absolute;
+  left: 25%;
+  right: 25%;
+  bottom: 14%;
+  height: 1px;
+  background: color-mix(in srgb, var(--fg) 25%, transparent);
+}
+.book-ribbon {
+  position: absolute;
+  top: -1px;
+  left: 50%;
+  width: 7px;
+  height: 12px;
+  transform: translateX(-50%);
+  background: var(--strong);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 75%, 0 100%);
+}
+.book.recall {
+  outline: 1px solid var(--highlight);
   outline-offset: 2px;
 }
-.shelf-card {
+.book.focus {
+  outline: 2px solid var(--strong);
+  outline-offset: 1px;
+}
+.book-spine-title {
   position: absolute;
-  left: 4px;
-  right: 8px;
-  height: 146px;
+  top: 10px;
+  bottom: 22px;
+  left: 0;
+  right: 0;
+  writing-mode: vertical-rl;
+  font-size: 12px;
+  line-height: 24px;
+  color: var(--fg);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.book.cover {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 0.15rem;
+  justify-content: flex-start;
   text-align: left;
-  padding: 0.45rem 0.55rem;
-  border: 1px solid var(--line);
-  border-top: 3px solid var(--node);
-  border-radius: 2px;
-  background: var(--surface);
+  padding: 0.55rem 0.65rem;
+  gap: 0.2rem;
+  background: color-mix(in srgb, var(--book) 28%, var(--surface));
+  border-top: 3px solid var(--book);
+}
+.cover-title {
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cover-rule {
+  width: 18px;
+  height: 1px;
+  background: var(--line-strong);
+  flex: none;
+}
+.cover-summary {
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+.cover-date {
+  margin-top: auto;
+  font-size: 11px;
+  color: var(--muted);
+}
+.cover-thumb {
+  width: 100%;
+  height: 40px;
+  object-fit: cover;
+  flex: none;
+}
+.book.more {
+  background: none;
+  border: 1px dashed var(--line-strong);
+  font-size: 11px;
+  color: var(--muted);
+  writing-mode: vertical-rl;
+}
+.level-covers .book.more {
+  writing-mode: horizontal-tb;
+  font-size: 13px;
+}
+.shelf-axis {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0 1.5rem;
+  padding: 0.5rem 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.shelf-axis::after {
+  content: '';
+  order: 1;
+  flex: 1;
+  height: 1px;
+  background: var(--line-strong);
+}
+.shelf-axis span:last-child {
+  order: 2;
+}
+.shelf-empty {
+  position: absolute;
+  inset: 40% 0 auto;
+  text-align: center;
+}
+.navigator {
+  margin: 0 1.5rem;
+  padding: 0.6rem 0 0.7rem;
+  border-top: 1px solid var(--line);
+}
+.navigator-bars {
+  position: relative;
+  height: 40px;
+  cursor: pointer;
+  touch-action: none;
+}
+.navigator-bars canvas {
+  display: block;
+}
+.navigator-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 0.3rem;
+}
+.navigator-foot button {
+  border: none;
+  background: none;
+  padding: 0 0 0 1rem;
+  color: var(--strong);
+  font-size: 12px;
+}
+.navigator-foot .end {
+  margin-left: auto;
 }
 .card-thumb {
   width: 100%;
@@ -747,20 +919,11 @@ details > summary {
   font-size: 0.72rem;
   color: var(--muted);
 }
-.stack-more {
-  position: absolute;
-  left: 4px;
-  font-size: 0.75rem;
-  padding: 0.05rem 0.4rem;
-}
-.stack-more.recall {
-  border-color: var(--highlight);
-}
 .stack-popover {
   position: absolute;
-  top: 8px;
+  top: 28px;
   width: 310px;
-  max-height: calc(100% - 16px);
+  max-height: calc(100% - 36px);
   display: flex;
   flex-direction: column;
   background: var(--surface);
@@ -793,48 +956,29 @@ details > summary {
 .stack-popover li button.recall {
   background: color-mix(in srgb, var(--mark) 45%, var(--surface));
 }
-.shelf-empty {
-  position: absolute;
-  inset: 30% 0 auto;
-  text-align: center;
-}
-.navigator {
-  position: relative;
-  height: 40px;
-  border-top: 1px solid var(--line);
-  padding-top: 4px;
-  cursor: pointer;
-  touch-action: none;
-}
-.navigator canvas {
-  display: block;
-}
-.navigator-window {
-  position: absolute;
-  top: 2px;
-  bottom: 2px;
-  border: 1px solid var(--accent);
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  pointer-events: none;
-}
+/* Resurfacing preview (mode B): small, fixed, never covers the toolbar. */
 .recall-panel {
-  margin-left: auto;
-  position: relative;
-}
-.recall-toggle {
-  border-color: var(--highlight);
-}
-.recall-panel ul {
   position: absolute;
   right: 0;
-  top: calc(100% + 6px);
-  width: 340px;
+  top: 28px;
+  width: 300px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  z-index: 6;
+}
+.recall-panel header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.25rem 0.5rem;
+  font-size: 12px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+}
+.recall-panel ul {
   list-style: none;
   margin: 0;
   padding: 0;
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  z-index: 10;
 }
 .recall-panel li {
   padding: 0.5rem 0.6rem;

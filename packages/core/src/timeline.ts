@@ -1,23 +1,14 @@
 import type { Note } from './types';
 
 /**
- * SHELF-01: every calendar month gets the same width at a given zoom; a note's
- * horizontal position inside its month is proportional to its time within it.
- * Positions depend only on createdAt, so editing or viewing never moves a note.
+ * SHELF-01: every calendar month gets the same width at a given zoom, and a
+ * note belongs to the month it was created in. Placement depends only on
+ * createdAt, so editing or viewing never moves a note.
  */
 export interface MonthRange {
   startYear: number;
   startMonth: number;
   count: number;
-}
-
-export type ZoomLevel = 'overview' | 'dots' | 'titles' | 'cards';
-
-export function levelFor(monthWidth: number): ZoomLevel {
-  if (monthWidth < 16) return 'overview';
-  if (monthWidth < 260) return 'dots';
-  if (monthWidth < 900) return 'titles';
-  return 'cards';
 }
 
 export function compareNotes(a: Note, b: Note): number {
@@ -59,30 +50,49 @@ export function xToDate(range: MonthRange, monthWidth: number, x: number): Date 
   return new Date(start + (x / monthWidth - index) * (end - start));
 }
 
-/** Position of each note in month units (month index + fraction); multiply by the month width for pixels. */
-export function notePositions(sorted: Note[], range: MonthRange): Float64Array {
-  return Float64Array.from(sorted, (note) => timeX(range, 1, new Date(note.createdAt)));
+/** Periods longer than this are shown one calendar year per column (PC home spec 09). */
+export const YEAR_COLUMNS_AFTER_MONTHS = 24;
+
+/** Widens a range to whole calendar years, so that every year column spans the same 12 months. */
+export function yearAligned(range: MonthRange): MonthRange {
+  const endYear = range.startYear + Math.floor((range.startMonth + range.count - 1) / 12);
+  return { startYear: range.startYear, startMonth: 0, count: (endYear - range.startYear + 1) * 12 };
 }
 
-export interface Stack {
-  slot: number;
-  x: number;
+export interface ShelfColumn {
+  /** Month index where the column starts. */
+  start: number;
+  /** Months covered: 1, or 12 for a year column. */
+  span: number;
+  date: Date;
   notes: Note[];
 }
 
 /**
- * Groups notes that fall into the same horizontal slot so dense periods stack
- * vertically (SHELF-03). `sorted` must be ordered by compareNotes.
+ * One column per month, or per year (span 12, on a yearAligned range). Every
+ * period keeps its column even when empty, and columns never depend on how
+ * many notes they hold. `sorted` must be ordered by compareNotes.
  */
-export function buildStacks(sorted: Note[], positions: Float64Array, monthWidth: number, slotWidth: number): Stack[] {
-  const stacks: Stack[] = [];
-  for (let i = 0; i < sorted.length; i++) {
-    const slot = Math.floor((positions[i] * monthWidth) / slotWidth);
-    const top = stacks[stacks.length - 1];
-    if (top?.slot === slot) top.notes.push(sorted[i]);
-    else stacks.push({ slot, x: slot * slotWidth, notes: [sorted[i]] });
-  }
-  return stacks;
+export function shelfColumns(sorted: Note[], range: MonthRange, span: 1 | 12): ShelfColumn[] {
+  const columns: ShelfColumn[] = [];
+  for (let start = 0; start < range.count; start += span) columns.push({ start, span, date: monthStart(range, start), notes: [] });
+  for (const note of sorted) columns[Math.floor(monthIndex(range, new Date(note.createdAt)) / span)]?.notes.push(note);
+  return columns;
+}
+
+export interface PackedShelf {
+  rows: Note[][];
+  /** Notes that did not fit; the last slot is left for a marker leading to them. */
+  hidden: Note[];
+}
+
+/** Places books left to right, top shelf first, in creation order. */
+export function packShelf(notes: Note[], perRow: number, rows: number): PackedShelf {
+  const capacity = perRow * rows;
+  const shown = notes.length <= capacity ? notes.length : Math.max(0, capacity - 1);
+  const packed: Note[][] = [];
+  for (let i = 0; i < shown; i += perRow) packed.push(notes.slice(i, Math.min(i + perRow, shown)));
+  return { rows: packed, hidden: notes.slice(shown) };
 }
 
 export function monthCounts(notes: Note[], range: MonthRange): number[] {

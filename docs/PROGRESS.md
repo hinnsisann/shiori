@@ -21,6 +21,7 @@ Phase 0 と Phase 7 のうち実機を伴う項目（iPhone Safari、Windows⇔i
 | 8 Windows版 | 対象外 | 境界のみ README に記載 |
 
 UI_UX_SPEC への調整を実施（2026-12-10）。内容は DECISIONS の「UI/UX 仕様への対応」、結果は TEST_REPORT の「UI 受け入れテスト」。
+PC ホーム画面を「時間軸の本棚」に作り直した（2026-12-10）。内容は DECISIONS の「PC ホーム画面の改善」、結果は TEST_REPORT の「PC ホーム画面の受け入れ」。年単位の列・ピンチ・動き低減は画面未確認。
 
 ## 未完了の MUST / 次の作業
 

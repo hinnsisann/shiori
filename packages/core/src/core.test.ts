@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SearchIndex, buildStacks, notePositions, compareNotes, isSafeUrl, makeSnippet, monthCounts, monthRange, noteSummary, noteTitle, safeFileName, selectRecall, splitUrls, timeX } from './index';
+import { SearchIndex, compareNotes, packShelf, shelfColumns, yearAligned, isSafeUrl, makeSnippet, monthCounts, monthRange, noteSummary, noteTitle, safeFileName, selectRecall, splitUrls, timeX } from './index';
 import { buildConceptFiles } from './conceptExport';
 import type { Concept, Note, RecallEvent } from './types';
 
@@ -114,11 +114,30 @@ describe('timeline', () => {
     expect([edited, b, c].sort(compareNotes).map((n) => n.id)).toEqual(sorted.map((n) => n.id));
   });
 
-  it('stacks notes falling into the same slot', () => {
-    const notes = [note('2025-01-01T01:00:00'), note('2025-01-01T02:00:00'), note('2025-01-20T00:00:00')].sort(compareNotes);
-    const range = monthRange(notes, new Date('2025-01-31T00:00:00'));
-    const stacks = buildStacks(notes, notePositions(notes, range), 300, 100);
-    expect(stacks.map((s) => s.notes.length)).toEqual([2, 1]);
+  it('gives each month a column, empty ones included', () => {
+    const notes = [note('2025-01-03T00:00:00'), note('2025-01-20T00:00:00'), note('2025-03-02T00:00:00')].sort(compareNotes);
+    const columns = shelfColumns(notes, monthRange(notes, new Date('2025-04-01T00:00:00')), 1);
+    expect(columns.map((c) => c.notes.length)).toEqual([2, 0, 1, 0]);
+    expect(columns.map((c) => c.start)).toEqual([0, 1, 2, 3]);
+  });
+
+  it('groups long periods into whole calendar years', () => {
+    const notes = [note('2023-08-01T00:00:00'), note('2024-02-01T00:00:00'), note('2025-11-01T00:00:00')].sort(compareNotes);
+    const range = yearAligned(monthRange(notes, new Date('2025-12-01T00:00:00')));
+    expect(range).toEqual({ startYear: 2023, startMonth: 0, count: 36 });
+    const columns = shelfColumns(notes, range, 12);
+    expect(columns.map((c) => [c.date.getFullYear(), c.notes.length])).toEqual([[2023, 1], [2024, 1], [2025, 1]]);
+  });
+
+  it('packs books in order and never loses a note when a column overflows', () => {
+    const notes = Array.from({ length: 10 }, (_, i) => note(`2025-01-${String(i + 1).padStart(2, '0')}T00:00:00`, String(i)));
+    const fits = packShelf(notes, 4, 3);
+    expect(fits.rows.map((r) => r.length)).toEqual([4, 4, 2]);
+    expect(fits.hidden).toEqual([]);
+    const full = packShelf(notes, 3, 3);
+    expect(full.rows.flat().length + full.hidden.length).toBe(10);
+    expect(full.rows.flat().length).toBe(8);
+    expect(full.rows.flat().concat(full.hidden).map((n) => n.body)).toEqual(notes.map((n) => n.body));
   });
 });
 
