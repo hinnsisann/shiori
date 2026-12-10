@@ -59,8 +59,8 @@ type Gesture =
   | { kind: 'connect'; pointer: number; from: Item }
   | { kind: 'pinch'; dist: number; mid: Point; z: number };
 
-const isTextTarget = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closest('input, textarea, select, [contenteditable="true"]');
-const isUiTarget = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closest('.ui');
+const isTextTarget = (t: EventTarget | null) => t instanceof Element && !!t.closest('input, textarea, select, [contenteditable="true"]');
+const isUiTarget = (t: EventTarget | null) => t instanceof Element && !!t.closest('.ui');
 
 /** Moves an item and, for a workspace, the cards stored relative to it. */
 function withOffset(world: World, ids: Set<string>, dx: number, dy: number): World {
@@ -531,7 +531,7 @@ export function Ocean() {
   const itemAt = useCallback(
     (target: EventTarget | null, sx: number, sy: number): Item | null => {
       const w = live.current.world;
-      const el = target instanceof HTMLElement ? target.closest<HTMLElement>('[data-item]') : null;
+      const el = target instanceof Element ? target.closest<HTMLElement>('[data-item]') : null;
       if (el) return w.items.get(el.dataset.item!) ?? null;
       if (lodRef.current === 2) return null;
       let visible: Item[];
@@ -573,7 +573,7 @@ export function Ocean() {
       return;
     }
     if (e.button !== 0) return;
-    const handle = e.target instanceof HTMLElement ? e.target.closest<HTMLElement>('[data-handle]') : null;
+    const handle = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-handle]') : null;
     if (handle) {
       const from = live.current.world.items.get(handle.dataset.handle!);
       if (from) {
