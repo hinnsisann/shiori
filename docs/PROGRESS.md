@@ -1,6 +1,6 @@
 # 進捗
 
-最終更新: 2026-12-10。仕様の正本は [SPEC.md](SPEC.md)。
+最終更新: 2026-12-10。仕様の正本は [SPEC.md](SPEC.md)。画面・操作は [UI_UX_SPEC.md](UI_UX_SPEC.md) を併読する。
 
 ## 現在地
 
@@ -19,6 +19,8 @@ Phase 0 と Phase 7 のうち実機を伴う項目（iPhone Safari、Windows⇔i
 | 6 再発見・栞・UI調整 | 完了（ローカル確認） | |
 | 7 受け入れテスト・公開・リハーサル | 未 | [TEST_REPORT.md](TEST_REPORT.md) 参照 |
 | 8 Windows版 | 対象外 | 境界のみ README に記載 |
+
+UI_UX_SPEC への調整を実施（2026-12-10）。内容は DECISIONS の「UI/UX 仕様への対応」、結果は TEST_REPORT の「UI 受け入れテスト」。
 
 ## 未完了の MUST / 次の作業
 

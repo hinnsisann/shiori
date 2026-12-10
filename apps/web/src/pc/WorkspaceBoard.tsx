@@ -140,7 +140,7 @@ function Board({ workspaceId, saved }: { workspaceId: string; saved: SavedView |
   const notes = useMemo(() => new Map((notesList ?? []).map((n) => [n.id, n])), [notesList]);
   const [nodes, setNodes] = useState<CardNode[]>([]);
   const [edges, setEdges] = useState<Edge[]>([]);
-  const [tool, setTool] = useState<'note' | 'source' | null>(null);
+  const [tool, setTool] = useState<'note' | 'source' | 'list' | null>(null);
   const [source, setSource] = useState({ type: 'web' as SourceType, title: '', url: '' });
   const undo = useRef<Snap[][]>([]);
   const redo = useRef<Snap[][]>([]);
@@ -294,7 +294,8 @@ function Board({ workspaceId, saved }: { workspaceId: string; saved: SavedView |
 
   const onKeyDown = (e: KeyboardEvent) => {
     const target = e.target as HTMLElement;
-    if (target.closest('input, textarea, select')) return;
+    // Checkboxes in the card list pass the keys through so a selection made there can be moved.
+    if (target.closest('textarea, select, [contenteditable], input:not([type=checkbox])')) return;
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key.toLowerCase() === 'z') {
       e.preventDefault();
@@ -363,6 +364,17 @@ function Board({ workspaceId, saved }: { workspaceId: string; saved: SavedView |
     notify('本棚に独立したメモとして保存しました');
   };
 
+  const cardLabel = (record: WorkspaceNode) => {
+    if (record.kind === 'note') {
+      const note = record.refId ? notes.get(record.refId) : undefined;
+      return note ? `メモ: ${noteTitle(note, byNote.get(note.id))}` : 'メモ（見つかりません）';
+    }
+    if (record.kind === 'file') return `ファイル: ${attachments.get(record.refId ?? '')?.name ?? '不明'}`;
+    const kind = record.kind === 'question' ? '疑問' : record.kind === 'source' ? '資料' : '自由記述';
+    return `${kind}: ${record.text.trim() || '（空）'}`;
+  };
+  const select = (id: string, on: boolean) => setNodes((ns) => ns.map((n) => (n.id === id ? { ...n, selected: on } : n)));
+
   if (!workspace) return <p className="page muted">読み込み中…</p>;
   const single = selectedNodes.length === 1 ? nodeMap.get(selectedNodes[0].id) : undefined;
   const noteIds = [...nodeMap.values()].filter((n) => n.kind === 'note' && n.refId && notes.has(n.refId)).map((n) => n.refId!);
@@ -380,6 +392,9 @@ function Board({ workspaceId, saved }: { workspaceId: string; saved: SavedView |
             <button type="button" onClick={() => void addNode({ kind: 'question' })}>疑問</button>
             <button type="button" onClick={() => setTool(tool === 'note' ? null : 'note')} aria-expanded={tool === 'note'}>メモ</button>
             <button type="button" onClick={() => setTool(tool === 'source' ? null : 'source')} aria-expanded={tool === 'source'}>資料</button>
+            <button type="button" onClick={() => setTool(tool === 'list' ? null : 'list')} aria-expanded={tool === 'list'} title="カードを一覧から選ぶ（キーボード操作用）">
+              一覧
+            </button>
             <label className="button">
               ファイル
               <input type="file" multiple hidden onChange={(e) => void dropFiles(Array.from(e.target.files ?? []), center()).finally(() => (e.target.value = ''))} />
@@ -415,6 +430,23 @@ function Board({ workspaceId, saved }: { workspaceId: string; saved: SavedView |
               }}
             />
           </div>
+        )}
+        {tool === 'list' && (
+          // Keyboard and screen-reader route to the canvas (UI_UX 08): select here, then connect, remove or move with the arrow keys.
+          <fieldset className="board-tool board-list">
+            <legend className="small">カード{nodes.length}枚。選んでから「接続」「ボードから外す」、または矢印キーで移動（Shiftで大きく）。</legend>
+            <ul className="plain">
+              {nodes.map((n) => (
+                <li key={n.id}>
+                  <label className="check">
+                    <input type="checkbox" checked={!!n.selected} onChange={(e) => select(n.id, e.target.checked)} />
+                    {cardLabel(n.data.record)}
+                  </label>
+                </li>
+              ))}
+            </ul>
+            {!nodes.length && <p className="muted small">カードはまだありません。</p>}
+          </fieldset>
         )}
         {tool === 'source' && (
           <form

@@ -117,7 +117,17 @@ export function SyncPanel({ initialOffer }: { initialOffer?: string }) {
         状態: <strong>{sync.status === 'preparing' ? '準備中' : STATUS_LABEL[sync.status]}</strong>
         {sync.peerName && <> — 相手: {sync.peerName}</>}
         {sync.detail && <span className="muted"> {sync.detail}</span>}
+        {(sync.status === 'idle' || sync.status === 'closed') && !sync.detail && <span className="muted"> メモはこの端末に保存されています。</span>}
       </p>
+      {!connected && !sync.myCode && (
+        // The real number of steps; a single QR scan does not complete pairing (UI_UX 13).
+        <ol className="small sync-steps">
+          <li>PCで「接続を開始」を押し、接続コード（QR）を表示する</li>
+          <li>iPhoneでQRを読み取るかコードを貼り付け、応答コードを作る</li>
+          <li>応答コードをPCへ渡す（カメラで読み取る、またはコピーして貼り付け）</li>
+          <li>両方の画面の照合コードが同じことを確かめ、両方で「一致している」を押す</li>
+        </ol>
+      )}
 
       {connected && (
         <div className="verify">

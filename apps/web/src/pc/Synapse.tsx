@@ -99,7 +99,8 @@ export function Synapse() {
     }
     return d;
   }, [active]);
-  const radius = useCallback((id: string) => 3.5 + Math.sqrt(degree.get(id) ?? 0) * 1.8, [degree]);
+  // 4.5px for an unconnected note, growing with connections up to 11px (UI_UX 09: 4–6 normal, 8–12 central).
+  const radius = useCallback((id: string) => Math.min(11, 4.5 + Math.sqrt(degree.get(id) ?? 0) * 1.8), [degree]);
 
   const runLayout = useCallback(
     async (all: boolean) => {
@@ -372,6 +373,29 @@ export function Synapse() {
               構想を作成
             </button>
           </section>
+        )}
+        {!!visibleLinks.length && (
+          // Text route to every connection for people who cannot use the canvas (UI_UX 09).
+          <details className="section">
+            <summary>接続の一覧（{visibleLinks.length}）</summary>
+            <ul className="plain small">
+              {visibleLinks.map((r) => (
+                <li key={r.id}>
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() => {
+                      focusOn(r.sourceNoteId);
+                      setSelected([r.sourceNoteId, r.targetNoteId]);
+                    }}
+                  >
+                    {noteTitle(byId.get(r.sourceNoteId)!, byNote.get(r.sourceNoteId))} — {noteTitle(byId.get(r.targetNoteId)!, byNote.get(r.targetNoteId))}
+                  </button>{' '}
+                  <span className="muted">{TYPE_LABEL[r.type]}{r.reason ? `：${r.reason}` : ''}</span>
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
       </aside>
     </div>

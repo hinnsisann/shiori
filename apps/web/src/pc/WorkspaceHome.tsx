@@ -48,7 +48,9 @@ export function WorkspaceHome() {
   const navigate = useNavigate();
   const [name, setName] = useState('');
   const [entering, setEntering] = useState<string | null>(null);
-  const boards = useLiveQuery(() => repo.db.workspaces.filter((w) => !w.deletedAt).toArray(), [repo]);
+  const all = useLiveQuery(() => repo.db.workspaces.toArray(), [repo]);
+  const boards = all?.filter((w) => !w.deletedAt);
+  const deleted = all?.filter((w) => w.deletedAt) ?? [];
   const nodes = useLiveQuery(() => repo.db.nodes.toArray(), [repo]);
   const edges = useLiveQuery(() => repo.db.edges.toArray(), [repo]);
   const grouped = useMemo(() => {
@@ -101,7 +103,7 @@ export function WorkspaceHome() {
                 className="link small"
                 onClick={() => {
                   if (!window.confirm(`作業場「${b.name}」を削除しますか？（ボード上のメモ自体は本棚に残ります）`)) return;
-                  void repo.put('workspace', { ...b, deletedAt: new Date().toISOString() }).then(() => notify('作業場を削除しました'));
+                  void repo.put('workspace', { ...b, deletedAt: new Date().toISOString() }).then(() => notify('作業場を削除しました（下の「削除した作業場」から戻せます）'));
                 }}
               >
                 削除
@@ -111,6 +113,21 @@ export function WorkspaceHome() {
         })}
       </ul>
       {boards && !boards.length && <p className="muted">作業場はまだありません。名前を入れて作成するか、メモの詳細から「作業場に追加」できます。</p>}
+      {!!deleted.length && (
+        <details className="deleted-boards">
+          <summary className="small">削除した作業場（{deleted.length}）</summary>
+          <ul className="plain">
+            {deleted.map((b) => (
+              <li key={b.id}>
+                {b.name}{' '}
+                <button type="button" className="link small" onClick={() => void repo.put('workspace', { ...b, deletedAt: null }).then(() => notify(`「${b.name}」を戻しました`))}>
+                  戻す
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </div>
   );
 }

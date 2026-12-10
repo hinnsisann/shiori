@@ -4,10 +4,10 @@
   --bg: #f0eee8;
   --fg: #33372e;
   --surface: #f7f6f2;
-  --muted: #7a7d72;
-  --line: #d9d6cc;
-  --line-strong: #a9a698;
-  --accent: #5b6b4e;
+  --muted: #625d54;
+  --line: #c3bbae;
+  --line-strong: #8a8476;
+  --accent: #526b4c;
   --accent-weak: #e2e6da;
   --highlight: #c9a85a;
   --danger: #9a4b3f;
@@ -19,9 +19,9 @@
   --bg: #e1e7dc;
   --fg: #384538;
   --surface: #eaefe6;
-  --muted: #6d7a69;
+  --muted: #56614f;
   --line: #c6d0c0;
-  --line-strong: #9aa893;
+  --line-strong: #7a8774;
   --accent: #4f6b47;
   --accent-weak: #d2dccb;
   --highlight: #b69a4c;
@@ -35,7 +35,7 @@
   --surface: #353a35;
   --muted: #b0a88f;
   --line: #4a504a;
-  --line-strong: #6d7366;
+  --line-strong: #7f8577;
   --accent: #d9c38b;
   --accent-weak: #434838;
   --highlight: #e0b85c;
@@ -48,9 +48,9 @@
   --bg: #e7e3db;
   --fg: #484139;
   --surface: #efece6;
-  --muted: #857c70;
+  --muted: #675e52;
   --line: #d2ccc1;
-  --line-strong: #a89f90;
+  --line-strong: #887f71;
   --accent: #7a5c45;
   --accent-weak: #ddd5c8;
   --highlight: #b98d4a;
@@ -488,6 +488,17 @@ details > summary {
 .nav-search-results button:hover {
   background: var(--accent-weak);
 }
+.board-list {
+  max-height: 30vh;
+  overflow: auto;
+  margin: 0;
+  border: none;
+}
+.nav-search-note {
+  margin: 0;
+  padding: 0.5rem 0.6rem;
+  width: 360px;
+}
 .nav-search-results .hint {
   padding: 0.3rem 0.5rem;
 }
@@ -567,6 +578,10 @@ details > summary {
   padding: 0.6rem 1rem;
   border-bottom: 1px solid var(--line);
   flex-wrap: wrap;
+}
+.shelf-title {
+  font-size: 1.1rem;
+  margin: 0;
 }
 .month-jump input {
   padding: 0.2rem 0.4rem;
@@ -681,6 +696,13 @@ details > summary {
 .shelf-card.recall {
   border-color: var(--highlight);
   background: color-mix(in srgb, var(--mark) 45%, var(--surface));
+}
+/* The note reached from its detail or a search result: outlined in the action colour, distinct from resurfacing. */
+.shelf-dot.focus,
+.shelf-chip.focus,
+.shelf-card.focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .shelf-card {
   position: absolute;
@@ -1388,20 +1410,40 @@ details > summary {
 }
 .m-head .icon-button {
   padding: 0.45rem;
+  min-width: 44px;
+  min-height: 44px;
 }
 .m-logo {
   margin-right: auto;
+  display: inline-flex;
+  padding-left: 0.25rem;
+  color: var(--muted);
+}
+.m-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.4rem 0.75rem calc(0.4rem + env(safe-area-inset-bottom));
+  flex: none;
+}
+.m-foot .icon-button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.m-scope {
+  margin: 0;
+  padding: 0 1rem 0.25rem;
 }
 .m-save {
   font-size: 1rem;
-  padding: 0.45rem 1.1rem;
+  min-height: 44px;
+  padding: 0.45rem 1.4rem;
 }
 .m-compose {
   flex: 1;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding-bottom: env(safe-area-inset-bottom);
 }
 .m-text {
   flex: 1;

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
-import { Maximize2, Minus, Plus, X } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router';
+import { Maximize2, Minus, PenLine, Plus, X } from 'lucide-react';
 import { buildStacks, compareNotes, formatDate, levelFor, monthIndex, monthRange, monthStart, notePositions, noteSummary, noteTitle } from '@shiori/core';
 import type { Attachment, Category, Note, RecallPick } from '@shiori/core';
-import { useAttachments, useBlobUrl, useCategories, useNotes, useRepo, useSettings } from '../app/context';
+import { useAttachments, useBlobUrl, useCategories, useCompose, useNotes, useRepo, useSettings } from '../app/context';
 import { previewKind } from '../app/files';
 import { dismissRecall, excludeFromRecall, useRecallPicks } from '../app/recall';
 
@@ -16,6 +16,8 @@ const ROW_PX = { dots: 18, titles: 30, cards: 156 } as const;
 const SLOT_PX = { dots: 18, titles: 176, cards: 236 } as const;
 const MAX_MONTH_PX = 60_000;
 const EDGE_PX = 48;
+/** Month width used when jumping to one note: inside the titles level, so the note is readable. */
+const FOCUS_MONTH_PX = 600;
 
 interface View {
   w: number;
@@ -91,6 +93,9 @@ function RecallPanel({ picks, notes, byNote, open, onToggle }: { picks: RecallPi
 
 export function Shelf() {
   const navigate = useNavigate();
+  const compose = useCompose();
+  const [params] = useSearchParams();
+  const focusId = params.get('note');
   const notes = useNotes();
   const { byNote } = useAttachments();
   const categories = useCategories();
@@ -128,6 +133,15 @@ export function Shelf() {
   useEffect(() => {
     sessionView = view;
   }, [view]);
+
+  // Arriving from a note or search result: move to that note's period and mark it (UI_UX 04).
+  useEffect(() => {
+    if (!focusId || !size.width) return;
+    const i = sorted.findIndex((n) => n.id === focusId);
+    if (i < 0) return;
+    setView(clamp({ w: FOCUS_MONTH_PX, x: positions[i] * FOCUS_MONTH_PX - size.width / 2 }));
+    setExpanded(null);
+  }, [focusId, sorted, positions, size.width, clamp]);
 
   const zoomAt = useCallback(
     (factor: number, cx = size.width / 2) =>
@@ -227,10 +241,14 @@ export function Shelf() {
   const now = new Date();
   const currentMonth = monthIndex(range, now);
 
-  const label = (n: Note) => `${noteTitle(n, byNote.get(n.id))}（${formatDate(n.createdAt)}）${recallReason.has(n.id) ? ` — 再会: ${recallReason.get(n.id)}` : ''}`;
+  // Category and resurfacing are also stated in words, not only by colour (UI_UX 02).
+  const label = (n: Note) => {
+    const category = categories.get(n.categoryIds[0] ?? '')?.name;
+    return `${noteTitle(n, byNote.get(n.id))}（${formatDate(n.createdAt)}${category ? `・${category}` : ''}）${recallReason.has(n.id) ? ` — 再会: ${recallReason.get(n.id)}` : ''}`;
+  };
 
   const renderItem = (n: Note, top: number) => {
-    const recall = recallReason.has(n.id) ? ' recall' : '';
+    const recall = (recallReason.has(n.id) ? ' recall' : '') + (n.id === focusId ? ' focus' : '');
     const color = colorOf(n, categories);
     const common = { title: label(n), 'aria-label': label(n), onClick: () => navigate(`/note/${n.id}`) };
     if (level === 'dots') return <button key={n.id} type="button" {...common} className={`shelf-dot${recall}`} style={{ top, background: color }} />;
@@ -256,7 +274,10 @@ export function Shelf() {
   return (
     <div className="shelf">
       <header className="shelf-toolbar">
-        <h1 className="visually-hidden">本棚</h1>
+        <h1 className="shelf-title">本棚</h1>
+        <button type="button" className="primary" onClick={compose} title="新しいメモ（N）">
+          <PenLine size={15} /> 新しいメモ
+        </button>
         <div className="row">
           <button type="button" className="icon-button" onClick={() => zoomAt(1 / 1.6)} aria-label="縮小（-）" title="縮小（-）">
             <Minus size={18} />
@@ -407,8 +428,9 @@ export function Shelf() {
 
           {notes && !notes.length && (
             <div className="shelf-empty">
-              <p>まだメモがありません。</p>
-              <p className="muted small">左の鉛筆ボタン（または N キー）で最初のメモを書けます。動作確認用のデモデータは設定から追加できます。</p>
+              <button type="button" onClick={compose}>
+                最初の記憶を記録する
+              </button>
             </div>
           )}
         </div>

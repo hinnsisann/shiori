@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { NavLink, useNavigate } from 'react-router';
-import { Lightbulb, Network, PenLine, Search, Settings, SquareDashedMousePointer } from 'lucide-react';
+import { Lightbulb, Network, Search, Settings, SquareDashedMousePointer } from 'lucide-react';
 import { SearchIndex, noteTitle } from '@shiori/core';
 import { STATUS_LABEL } from '@shiori/sync';
 import { Logo, Snippet } from '../app/components';
@@ -45,6 +45,14 @@ function NavSearch() {
     setQuery('');
     returnFocus.current?.focus?.();
   };
+  useEffect(() => {
+    const focus = () => {
+      show();
+      input.current?.focus();
+    };
+    window.addEventListener('shiori:search', focus);
+    return () => window.removeEventListener('shiori:search', focus);
+  });
   const go = (path: string) => {
     setOpen(false);
     setQuery('');
@@ -60,8 +68,8 @@ function NavSearch() {
       <button
         type="button"
         className="nav-item"
-        aria-label="検索"
-        data-tip="検索"
+        aria-label="検索（Ctrl+K）"
+        data-tip="検索（Ctrl+K）"
         onClick={() => {
           show();
           input.current?.focus();
@@ -94,13 +102,18 @@ function NavSearch() {
             } else if (e.key === 'ArrowUp') {
               e.preventDefault();
               setActive((a) => Math.max(a - 1, -1));
-            } else if (e.key === 'Enter') {
+            } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
               e.preventDefault();
               if (hits[active]) go(`/note/${hits[active].note.id}`);
               else go(`/search?q=${encodeURIComponent(query)}`);
             }
           }}
         />
+        {open && !hits.length && (
+          <p className="nav-search-results nav-search-note muted small" role="status">
+            {query.trim() ? '一致するメモはありません。語を減らすか、Enterで一覧を開いて期間の絞り込みを外してください。' : '本文・添付名から探します。空白区切りで複数語、Enterで一覧。'}
+          </p>
+        )}
         {!!hits.length && (
           <ul className="nav-search-results" role="listbox" aria-label="検索候補">
             {hits.map(({ note, snippet }, i) => (
@@ -119,7 +132,7 @@ function NavSearch() {
   );
 }
 
-export function Nav({ onCompose }: { onCompose(): void }) {
+export function Nav() {
   const settings = useSettings();
   const navigate = useNavigate();
   const sync = useSyncView();
@@ -129,9 +142,6 @@ export function Nav({ onCompose }: { onCompose(): void }) {
       <NavItem to="/" label="本棚（全期間の俯瞰）">
         <Logo />
       </NavItem>
-      <button type="button" className="nav-item nav-compose" aria-label="新しいメモ（N）" data-tip="新しいメモ（N）" onClick={onCompose}>
-        <PenLine size={20} />
-      </button>
       <NavSearch />
       <NavItem
         to="/workspaces"

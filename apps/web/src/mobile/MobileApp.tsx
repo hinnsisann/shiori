@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ArrowLeft, Mic, Plus, Search, Settings, Square } from 'lucide-react';
-import { SearchIndex, formatDate, noteTitle } from '@shiori/core';
+import { SearchIndex, formatDate, isSafeUrl, noteTitle } from '@shiori/core';
 import { STATUS_LABEL } from '@shiori/sync';
 import { AttachmentView, DemoBadge, FileChips, Logo, RichText, Snippet } from '../app/components';
 import { useAttachments, useBookmarks, useCategories, useNotes, useNotify, useRepo } from '../app/context';
@@ -67,6 +67,7 @@ function AudioRecorder({ onDone, onClose }: { onDone(file: File): void; onClose(
 function Compose() {
   const draft = useDraft();
   const navigate = useNavigate();
+  const notify = useNotify();
   const area = useRef<HTMLTextAreaElement>(null);
   const [menu, setMenu] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -83,22 +84,28 @@ function Compose() {
     if (files?.length) void draft.addFiles(Array.from(files));
   };
 
+  const addLink = () => {
+    setMenu(false);
+    const url = window.prompt('リンクのURL')?.trim();
+    if (!url) return;
+    if (!isSafeUrl(url)) return notify('http:// または https:// で始まるURLを入力してください', 'error');
+    draft.setContent(draft.content ? `${draft.content.replace(/\s+$/, '')}\n${url}` : url);
+    area.current?.focus();
+  };
+
   return (
     <div className="m-compose">
+      {/* UI_UX 11: small logo and search on top, the borderless text in the middle, + and save at the bottom. */}
       <header className="m-head">
-        <button type="button" className="icon-button m-logo" onClick={() => navigate('/list')} aria-label="過去のメモ">
-          <Logo size={24} />
-        </button>
-        <button type="button" className="icon-button" onClick={() => navigate('/list?focus=1')} aria-label="検索">
+        <span className="m-logo" aria-hidden="true">
+          <Logo size={22} />
+        </span>
+        <button type="button" className="icon-button" onClick={() => navigate('/list?focus=1')} aria-label="検索・過去のメモ">
           <Search size={22} />
         </button>
-        <button type="button" className="icon-button" onClick={() => setMenu((m) => !m)} aria-label="添付" aria-expanded={menu}>
-          <Plus size={24} />
-        </button>
-        <button type="button" className="primary m-save" disabled={draft.saving || (!draft.content.trim() && !draft.files.length)} onClick={() => void draft.save().then(() => area.current?.focus())}>
-          {draft.saving ? '保存中' : '保存'}
-        </button>
       </header>
+      <textarea ref={area} className="m-text" value={draft.content} onChange={(e) => draft.setContent(e.target.value)} placeholder="思いついたことを" aria-label="メモの本文" />
+      <FileChips files={draft.files} onRemove={draft.removeFile} />
       {menu && (
         <div className="m-attach">
           <label className="button">
@@ -119,16 +126,27 @@ function Compose() {
             </button>
           )}
           {recording && <AudioRecorder onDone={(f) => void draft.addFiles([f])} onClose={() => setRecording(false)} />}
+          <button type="button" onClick={addLink}>
+            リンク
+          </button>
         </div>
       )}
-      <textarea ref={area} className="m-text" value={draft.content} onChange={(e) => draft.setContent(e.target.value)} placeholder="思いついたことを" aria-label="メモの本文" />
-      <FileChips files={draft.files} onRemove={draft.removeFile} />
+      <footer className="m-foot">
+        <button type="button" className="icon-button" onClick={() => setMenu((m) => !m)} aria-label="添付・リンク" aria-expanded={menu}>
+          <Plus size={24} />
+        </button>
+        <button type="button" className="primary m-save" disabled={draft.saving || (!draft.content.trim() && !draft.files.length)} onClick={() => void draft.save().then(() => area.current?.focus())}>
+          {draft.saving ? '保存中' : '保存'}
+        </button>
+      </footer>
     </div>
   );
 }
 
 const index = new SearchIndex();
 const PAGE = 50;
+/** Query and scroll survive opening a note and coming back (UI_UX 12); kept in memory, never in the URL. */
+const listState = { query: '', limit: PAGE, scroll: 0 };
 
 function NoteList() {
   const notes = useNotes();
@@ -137,14 +155,27 @@ function NoteList() {
   const bookmarks = useBookmarks();
   const sync = useSyncView();
   const [params] = useSearchParams();
-  const [query, setQuery] = useState('');
-  const [limit, setLimit] = useState(PAGE);
+  const [query, setQuery] = useState(listState.query);
+  const [limit, setLimit] = useState(listState.limit);
+  const page = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    listState.query = query;
+    listState.limit = limit;
+  }, [query, limit]);
+  useLayoutEffect(() => {
+    const el = page.current;
+    if (!el || !notes) return;
+    el.scrollTop = listState.scroll;
+    const save = () => (listState.scroll = el.scrollTop);
+    el.addEventListener('scroll', save, { passive: true });
+    return () => el.removeEventListener('scroll', save);
+  }, [notes]);
   const hits = useMemo(
     () => (notes ? index.search(notes, { attachmentsByNote: byNote, categories, bookmarked: new Set(bookmarks.keys()) }, query, {}, 5000) : []),
     [notes, byNote, categories, bookmarks, query],
   );
   return (
-    <div className="m-page">
+    <div className="m-page" ref={page}>
       <header className="m-head">
         <Link to="/" className="icon-button" aria-label="記録に戻る">
           <ArrowLeft size={22} />
@@ -155,6 +186,7 @@ function NoteList() {
           <span className={`sync-dot sync-${sync.status}`} aria-hidden="true" />
         </Link>
       </header>
+      {sync.status !== 'synced' && <p className="muted small m-scope">この端末に保存されたメモから探します。まだ同期していない他の端末のメモは含まれません。</p>}
       <ol className="m-list">
         {hits.slice(0, limit).map(({ note, snippet }) => (
           <li key={note.id}>

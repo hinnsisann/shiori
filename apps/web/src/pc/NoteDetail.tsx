@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ArrowLeft, Bookmark, BookmarkCheck, Lightbulb, Paperclip, SquareDashedMousePointer, Trash2 } from 'lucide-react';
+import { ArrowLeft, Bookmark, BookmarkCheck, LibraryBig, Lightbulb, Paperclip, SquareDashedMousePointer, Trash2 } from 'lucide-react';
 import { formatDate, isSafeUrl, noteSummary, noteTitle } from '@shiori/core';
 import type { Change, Note } from '@shiori/core';
 import { describeStorageError } from '@shiori/storage';
@@ -274,6 +274,11 @@ export function NoteDetail() {
           <button type="button" className={`icon-button ${bookmark ? 'active' : ''}`} onClick={() => void repo.toggleBookmark('note', note.id)} aria-pressed={!!bookmark} title={bookmark ? '栞を外す' : '栞を挟む'} aria-label={bookmark ? '栞を外す' : '栞を挟む'}>
             {bookmark ? <BookmarkCheck size={18} /> : <Bookmark size={18} />}
           </button>
+          {!note.deletedAt && (
+            <button type="button" onClick={() => navigate(`/?note=${note.id}`)} title="本棚でこのメモの時期を表示">
+              <LibraryBig size={14} /> 本棚で見る
+            </button>
+          )}
           <button type="button" onClick={() => setPanel(panel === 'workspace' ? null : 'workspace')} aria-expanded={panel === 'workspace'}>
             <SquareDashedMousePointer size={14} /> 作業場に追加
           </button>
