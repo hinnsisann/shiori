@@ -5,7 +5,7 @@
 ## 現在地
 
 Phase 1〜6 の機能はローカルで実装済み。自動テスト・ローカルブラウザでの確認まで完了。
-Phase 0 と Phase 7 のうち実機・公開を伴う項目（iPhone Safari、Windows⇔iPhone 実同期、GitHub Pages 公開）は未実施。
+Phase 0 と Phase 7 のうち実機を伴う項目（iPhone Safari、Windows⇔iPhone 実同期）は未実施。
 2026-12-10 に https://github.com/hinnsisann/shiori へ push し、GitHub Pages（https://hinnsisann.github.io/shiori/ ）で公開済み。ライセンスは未選択。
 
 | Phase | 状態 | 備考 |
