@@ -1,3 +1,5 @@
+import type { AiSettings } from './ai';
+
 export const SCHEMA_VERSION = 1;
 
 /** UTC ISO 8601 */
@@ -79,17 +81,35 @@ export interface WorkspaceEdge extends Versioned {
   origin: Origin;
 }
 
-export const RELATION_TYPES = [
-  'related',
-  'similar',
-  'basis',
-  'complement',
-  'transfer',
-  'contrast',
-  'development',
-  'context',
-] as const;
-export type RelationType = (typeof RELATION_TYPES)[number];
+/** Relation types of spec 2.0 (11.2). 'unknown' is a manual link not yet classified. */
+export const RELATION_TYPES = ['unknown', 'similarity', 'principle', 'complement', 'analogy', 'contrast', 'evolution', 'context'] as const;
+export type RelationKind = (typeof RELATION_TYPES)[number];
+/** Values written by V1, still present in synced data; read through relationKind(). */
+export type LegacyRelationType = 'related' | 'similar' | 'basis' | 'transfer' | 'development';
+export type RelationType = RelationKind | LegacyRelationType;
+
+const LEGACY_KIND: Record<LegacyRelationType, RelationKind> = { related: 'unknown', similar: 'similarity', basis: 'principle', transfer: 'analogy', development: 'evolution' };
+export const relationKind = (type: RelationType): RelationKind => (type in LEGACY_KIND ? LEGACY_KIND[type as LegacyRelationType] : (type as RelationKind));
+
+export const RELATION_LABELS: Record<RelationKind, string> = {
+  unknown: '未分類',
+  similarity: '内容が近い',
+  principle: '共通の原理',
+  complement: '課題と解決',
+  analogy: '構造の転用',
+  contrast: '対比・矛盾',
+  evolution: '発展',
+  context: '同じ出来事',
+};
+
+/** A quoted span of a specific revision of a note (11.2). */
+export interface Evidence {
+  noteId: string;
+  revisionId: string;
+  start: number;
+  end: number;
+  quote: string;
+}
 
 export interface Relation extends Versioned {
   sourceNoteId: string;
@@ -104,6 +124,9 @@ export interface Relation extends Versioned {
   rating: -1 | 0 | 1;
   status: 'active' | 'removed';
   sourceRevisionIds: string[];
+  /** Verified quotes, for relations accepted from an AI candidate. */
+  evidenceRefs?: Evidence[];
+  modelId?: string | null;
 }
 
 export interface Feedback extends Versioned {
@@ -123,17 +146,21 @@ export const CONCEPT_SECTIONS = [
   ['constraints', '制約'],
   ['risks', 'リスク'],
   ['openQuestions', '未確定事項'],
+  ['hypotheses', '仮説'],
   ['mvp', '最小実現案'],
-  ['nextActions', '次の行動'],
+  ['validation', '検証方法'],
+  ['nextActions', '最初の一歩'],
   ['references', '参考資料'],
 ] as const;
 export type ConceptSectionKey = (typeof CONCEPT_SECTIONS)[number][0];
 
 export const CONCEPT_STATUSES = [
+  ['candidate', '提案'],
   ['discovered', '発見'],
   ['growing', '育成中'],
   ['ready', '開始準備完了'],
   ['started', '開始済み'],
+  ['archived', '保管'],
 ] as const;
 export type ConceptStatus = (typeof CONCEPT_STATUSES)[number][0];
 
@@ -148,6 +175,20 @@ export interface Concept extends Versioned {
   origin: Origin;
   lastExportedAt: Iso | null;
   deletedAt: Iso | null;
+  /** Kept apart from the user's text when an AI proposed the concept (INC-04). */
+  ai?: ConceptAiNotes;
+}
+
+export interface ConceptAiNotes {
+  /** Ideas that follow from the quoted notes. */
+  grounded: string[];
+  /** The model's own guesses and new proposals. */
+  speculative: string[];
+  /** What nobody has checked yet. */
+  unverified: string[];
+  evidence: Evidence[];
+  modelId: string;
+  generatedAt: Iso;
 }
 
 export interface Bookmark extends Versioned {
@@ -221,7 +262,7 @@ export interface Conflict {
 export interface RecallEvent {
   id: string;
   noteId: string;
-  eventType: 'shown' | 'opened' | 'dismissed';
+  eventType: 'shown' | 'opened' | 'dismissed' | 'excluded';
   at: Iso;
 }
 
@@ -259,15 +300,20 @@ export interface Settings {
   lastWorkspaceId: string | null;
   layoutMode: LayoutMode;
   useStun: boolean;
+  ai: AiSettings;
+  /** Shows every connection at once instead of only those around the selection (SYN-H03). */
+  showAllLinks: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'yohaku',
   recallMode: 'quiet',
-  recallCount: 2,
+  recallCount: 3,
   recallIntervalDays: 7,
   excludedNoteIds: [],
   lastWorkspaceId: null,
   layoutMode: 'auto',
   useStun: false,
+  ai: { enabled: false, endpoint: 'http://localhost:11434', llmModel: '', embedModel: '' },
+  showAllLinks: false,
 };

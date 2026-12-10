@@ -1,6 +1,7 @@
 import Dexie, { type Table } from 'dexie';
 import {
   DEFAULT_SETTINGS,
+  placementId,
   ENTITY_TYPES,
   SCHEMA_VERSION,
   currentTimeZone,
@@ -8,6 +9,7 @@ import {
   uuid,
 } from '@shiori/core';
 import type {
+  AiCandidate,
   AnyEntity,
   Attachment,
   Bookmark,
@@ -347,6 +349,13 @@ export class Repo extends EventTarget {
     ];
     await this.write(ops);
     await db.layout.delete(id);
+    // Local derived data goes with it; none of it is an original.
+    await db.placements.delete(placementId('memory', id));
+    await db.profiles.delete(id);
+    await db.vectors.where('noteId').equals(id).delete();
+    await db.jobs.where('noteId').equals(id).delete();
+    await db.candidates.where('sourceId').equals(id).delete();
+    await db.candidates.where('targetId').equals(id).delete();
     await this.dropUnusedBlobs(attachments.map((a) => a.sha256));
   }
 
@@ -375,7 +384,7 @@ export class Repo extends EventTarget {
   }
 
   /** Manual connection. Reuses the existing link between the pair instead of duplicating it. */
-  async connect(sourceNoteId: string, targetNoteId: string, reason: string, type: RelationType = 'related'): Promise<Relation> {
+  async connect(sourceNoteId: string, targetNoteId: string, reason: string, type: RelationType = 'unknown'): Promise<Relation> {
     if (sourceNoteId === targetNoteId) throw new StorageError('同じメモ同士は接続できません。');
     const existing = await this.findRelation(sourceNoteId, targetNoteId);
     if (existing) {
@@ -398,6 +407,74 @@ export class Repo extends EventTarget {
     });
     await this.put('relation', relation);
     return relation;
+  }
+
+  /** Removes only the link; both notes stay as they are (SYN-H02). */
+  async disconnect(relationId: string): Promise<void> {
+    const relation = await this.db.relations.get(relationId);
+    if (relation && relation.status !== 'removed') await this.put('relation', { ...relation, status: 'removed' });
+  }
+
+  /** Brings a removed link back (undo). */
+  async reconnect(relationId: string): Promise<void> {
+    const relation = await this.db.relations.get(relationId);
+    if (relation && relation.status === 'removed') await this.put('relation', { ...relation, status: 'active' });
+  }
+
+  /**
+   * Accepting an AI candidate (11.1 step 7). A candidate made from older text
+   * is stale and must be analysed again first. An existing link between the
+   * pair, especially a manual one, is kept as it is and not duplicated.
+   */
+  async acceptCandidate(candidateId: string): Promise<Relation> {
+    const c = await this.db.candidates.get(candidateId);
+    if (!c) throw new StorageError('候補が見つかりません。');
+    const [a, b] = await Promise.all([this.db.notes.get(c.sourceId), this.db.notes.get(c.targetId)]);
+    if (!a || !b || a.deletedAt || b.deletedAt) throw new StorageError('接続先のメモがありません。');
+    if (a.rev !== c.sourceRevisionIds[0] || b.rev !== c.sourceRevisionIds[1]) {
+      await this.db.candidates.update(c.id, { status: 'stale' });
+      throw new StorageError('メモが編集されたため、この候補は古くなりました。再分析を待ってください。');
+    }
+    const existing = await this.findRelation(c.sourceId, c.targetId);
+    const relation =
+      existing ??
+      draftEntity<Relation>({
+        sourceNoteId: c.sourceId,
+        targetNoteId: c.targetId,
+        type: c.type,
+        origin: 'ai',
+        evidence: c.evidence.map((e) => e.quote).join(' / '),
+        evidenceRefs: c.evidence,
+        reason: c.reason,
+        strength: 1,
+        confidence: c.confidence,
+        rating: c.rating,
+        status: 'active',
+        sourceRevisionIds: c.sourceRevisionIds,
+        modelId: c.modelId,
+      });
+    if (!existing) await this.put('relation', relation);
+    await this.db.candidates.update(c.id, { status: 'accepted', relationId: relation.id, decidedAt: now() });
+    return relation;
+  }
+
+  async rejectCandidate(candidateId: string): Promise<void> {
+    await this.db.candidates.update(candidateId, { status: 'rejected', decidedAt: now() });
+  }
+
+  /** Undoes an accept or reject. A link that was created by accepting is removed again; a pre-existing one is not. */
+  async reopenCandidate(candidateId: string): Promise<void> {
+    const c = await this.db.candidates.get(candidateId);
+    if (!c) return;
+    if (c.status === 'accepted' && c.relationId) {
+      const relation = await this.db.relations.get(c.relationId);
+      if (relation?.origin === 'ai') await this.disconnect(relation.id);
+    }
+    await this.db.candidates.update(c.id, { status: 'candidate', relationId: null, decidedAt: null });
+  }
+
+  async rateCandidate(candidateId: string, rating: AiCandidate['rating']): Promise<void> {
+    await this.db.candidates.update(candidateId, { rating });
   }
 
   async rate(relationId: string, value: Feedback['value'], optionalReason = ''): Promise<void> {

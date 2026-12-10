@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Repo } from '@shiori/storage';
 import { App } from './App';
+import { DEMO_DB, addDemoData, inDemoSpace } from './app/demo';
 import { initSync } from './app/syncManager';
 import './styles.css';
 
@@ -42,8 +43,11 @@ function registerServiceWorker() {
   });
 }
 
-Repo.open()
-  .then((repo) => {
+const demo = inDemoSpace();
+
+Repo.open(demo ? DEMO_DB : undefined)
+  .then(async (repo) => {
+    if (demo && !(await repo.db.notes.count())) await addDemoData(repo);
     initSync(repo);
     root.render(
       <StrictMode>

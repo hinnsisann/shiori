@@ -1,87 +1,123 @@
 import type { Bookmark, Note, RecallEvent, Settings } from './types';
 
+/**
+ * Memory circulation (spec 10). Chooses notes to meet again without the user
+ * having to remember a search word. It never notifies, moves the camera or
+ * moves a note; it only decides what may be offered quietly.
+ */
 export interface RecallPick {
   noteId: string;
   reason: string;
 }
 
+export interface RecallResult {
+  picks: RecallPick[];
+  /** Persisted between launches so every third offer stays a fairness slot (10.1). */
+  counter: number;
+}
+
+export interface RecallOptions {
+  now: Date;
+  /** Eligible presentations made so far, across launches. */
+  counter: number;
+  /** Notes that must not be offered now: open, being edited, already on screen. */
+  skip?: ReadonlySet<string>;
+  /** 0..1 closeness to what the user is thinking about now; absent when there is no current thought. */
+  relevance?: ReadonlyMap<string, number>;
+}
+
 const DAY_MS = 86_400_000;
+const RECENT_DAYS = 7;
 
 interface Stats {
   lastShown: number;
   lastOpened: number;
-  shownCount: number;
+  recentShown: number;
 }
 
-function collectStats(events: RecallEvent[]): Map<string, Stats> {
+function collectStats(events: RecallEvent[], nowMs: number): Map<string, Stats> {
   const stats = new Map<string, Stats>();
   for (const e of events) {
-    const s = stats.get(e.noteId) ?? { lastShown: 0, lastOpened: 0, shownCount: 0 };
+    const s = stats.get(e.noteId) ?? { lastShown: 0, lastOpened: 0, recentShown: 0 };
     const at = Date.parse(e.at);
     if (e.eventType === 'shown') {
-      s.shownCount++;
       s.lastShown = Math.max(s.lastShown, at);
-    } else if (e.eventType === 'opened') {
-      s.lastOpened = Math.max(s.lastOpened, at);
-    }
+      if (nowMs - at < 30 * DAY_MS) s.recentShown++;
+    } else if (e.eventType === 'opened') s.lastOpened = Math.max(s.lastOpened, at);
     stats.set(e.noteId, s);
   }
   return stats;
 }
 
 /**
- * RECALL-03 selection without AI. Up to `recallCount` notes:
- * 1. a bookmark whose revisit date has come,
- * 2. the oldest note never shown,
- * 3. a rotation slot: the note shown least recently (or longest unopened),
- * so every candidate is eventually reached and highly rated notes do not dominate.
- * Notes shown within `recallIntervalDays` and excluded notes are skipped.
+ * score = 0.35 age + 0.35 relevance + 0.20 diversity + 0.10 bookmark − 0.15 fatigue,
+ * with relevance's weight shared out among the others when there is no current thought.
  */
-export function selectRecall(
-  notes: Note[],
-  events: RecallEvent[],
-  bookmarks: Bookmark[],
-  settings: Pick<Settings, 'recallCount' | 'recallIntervalDays' | 'excludedNoteIds'>,
-  now: Date,
-): RecallPick[] {
-  const nowMs = now.getTime();
-  const stats = collectStats(events);
+export function recallScore(parts: { age: number; relevance?: number; diversity: number; bookmark: number; fatigue: number }): number {
+  const weights = parts.relevance === undefined ? { age: 0.35 / 0.65, relevance: 0, diversity: 0.2 / 0.65, bookmark: 0.1 / 0.65 } : { age: 0.35, relevance: 0.35, diversity: 0.2, bookmark: 0.1 };
+  return weights.age * parts.age + weights.relevance * (parts.relevance ?? 0) + weights.diversity * parts.diversity + weights.bookmark * parts.bookmark - 0.15 * parts.fatigue;
+}
+
+export function selectRecall(notes: Note[], events: RecallEvent[], bookmarks: Bookmark[], settings: Pick<Settings, 'recallCount' | 'recallIntervalDays' | 'excludedNoteIds'>, options: RecallOptions): RecallResult {
+  const nowMs = options.now.getTime();
+  const stats = collectStats(events, nowMs);
   const excluded = new Set(settings.excludedNoteIds);
+  for (const e of events) if (e.eventType === 'excluded') excluded.add(e.noteId);
+  const marks = new Map(bookmarks.filter((b) => b.targetType === 'note').map((b) => [b.targetId, b]));
   const interval = settings.recallIntervalDays * DAY_MS;
+  const isDue = (id: string) => {
+    const at = marks.get(id)?.revisitAt;
+    return !!at && Date.parse(at) <= nowMs && (stats.get(id)?.lastShown ?? 0) < Date.parse(at);
+  };
   const eligible = notes.filter((n) => {
-    if (n.deletedAt || excluded.has(n.id)) return false;
+    if (n.deletedAt || excluded.has(n.id) || options.skip?.has(n.id)) return false;
     if (nowMs - Date.parse(n.createdAt) < DAY_MS) return false;
-    const s = stats.get(n.id);
-    return !s || nowMs - s.lastShown >= interval;
+    return isDue(n.id) || nowMs - (stats.get(n.id)?.lastShown ?? 0) >= interval;
   });
-  const byOldest = (a: Note, b: Note) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : 1);
+
+  const recentlyShown = notes.filter((n) => nowMs - (stats.get(n.id)?.lastShown ?? 0) < RECENT_DAYS * DAY_MS);
+  const created = (n: Note) => Date.parse(n.createdAt);
+  // Without embeddings, closeness to recent offers is approximated by time and shared categories (10.1).
+  const similarity = (a: Note, b: Note) => (a.categoryIds.some((c) => b.categoryIds.includes(c)) ? 1 : Math.exp(-Math.abs(created(a) - created(b)) / (30 * DAY_MS)));
+  const tieBreak = (a: Note, b: Note) => (stats.get(a.id)?.lastShown ?? 0) - (stats.get(b.id)?.lastShown ?? 0) || created(a) - created(b) || (a.id < b.id ? -1 : 1);
 
   const picks: RecallPick[] = [];
   const taken = new Set<string>();
+  let counter = options.counter;
   const take = (note: Note | undefined, reason: string) => {
-    if (!note || taken.has(note.id) || picks.length >= settings.recallCount) return;
+    if (!note || taken.has(note.id) || picks.length >= settings.recallCount) return false;
     taken.add(note.id);
     picks.push({ noteId: note.id, reason });
+    counter++;
+    return true;
   };
 
-  const eligibleById = new Map(eligible.map((n) => [n.id, n]));
-  const due = bookmarks
-    .filter((b) => b.targetType === 'note' && b.revisitAt && Date.parse(b.revisitAt) <= nowMs && eligibleById.has(b.targetId))
-    .sort((a, b) => (a.revisitAt! < b.revisitAt! ? -1 : 1));
-  if (due[0]) take(eligibleById.get(due[0].targetId), `栞の再会日（${due[0].revisitAt!.slice(0, 10)}）を過ぎたメモ`);
+  for (const n of eligible.filter((x) => isDue(x.id)).sort((a, b) => (marks.get(a.id)!.revisitAt! < marks.get(b.id)!.revisitAt! ? -1 : 1))) take(n, '栞の再会日になった記憶');
 
-  const neverShown = eligible.filter((n) => !stats.get(n.id)?.shownCount).sort(byOldest);
-  take(neverShown[0], 'まだ一度も再提示していない古いメモ');
-
-  const lastTouch = (n: Note) => {
-    const s = stats.get(n.id);
-    return Math.max(s?.lastShown ?? 0, s?.lastOpened ?? 0, Date.parse(n.createdAt));
-  };
-  const rotation = eligible.filter((n) => !taken.has(n.id)).sort((a, b) => lastTouch(a) - lastTouch(b) || byOldest(a, b));
-  for (const note of rotation) {
-    if (picks.length >= settings.recallCount) break;
-    const s = stats.get(note.id);
-    take(note, s?.shownCount ? '長く再会していないメモ' : 'しばらく開いていないメモ');
+  while (picks.length < settings.recallCount) {
+    const pool = eligible.filter((n) => !taken.has(n.id));
+    if (!pool.length) break;
+    if (counter % 3 === 2) {
+      // Fairness slot: never offered first, then the one offered longest ago.
+      const next = [...pool].sort((a, b) => Number(!!stats.get(a.id)?.lastShown) - Number(!!stats.get(b.id)?.lastShown) || tieBreak(a, b))[0];
+      take(next, stats.get(next.id)?.lastShown ? '長く再会していない記憶' : 'まだ再会していない記憶');
+      continue;
+    }
+    const shown = [...recentlyShown, ...picks.map((p) => notes.find((n) => n.id === p.noteId)!)];
+    let best: { note: Note; score: number; relevance: number } | null = null;
+    for (const note of pool) {
+      const s = stats.get(note.id);
+      const relevance = options.relevance?.get(note.id);
+      const score = recallScore({
+        age: Math.min(1, (nowMs - Math.max(s?.lastOpened ?? 0, created(note))) / DAY_MS / 90),
+        relevance: options.relevance ? (relevance ?? 0) : undefined,
+        diversity: 1 - shown.reduce((m, other) => Math.max(m, other.id === note.id ? 0 : similarity(note, other)), 0),
+        bookmark: marks.has(note.id) ? 1 : 0,
+        fatigue: Math.min(1, (s?.recentShown ?? 0) / 3),
+      });
+      if (!best || score > best.score || (score === best.score && tieBreak(note, best.note) < 0)) best = { note, score, relevance: relevance ?? 0 };
+    }
+    take(best!.note, best!.relevance >= 0.5 ? '今の思考に近い記憶' : stats.get(best!.note.id)?.lastOpened ? 'しばらく開いていない記憶' : '久しぶりの記憶');
   }
-  return picks;
+  return { picks, counter };
 }

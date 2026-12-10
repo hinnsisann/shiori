@@ -1,6 +1,6 @@
 # ShiOri
 
-個人の外部記憶・思考空間。思いつきを記録し、時間軸の本棚に並べ、作業場で手で結び、構想として持ち出す。
+個人の外部記憶・思考空間（Thought Ocean）。PC では境界のない一枚のワールドに記憶を置き、手やローカル AI の候補で結び、構想として持ち出す。
 PC ブラウザ版と iPhone ブラウザ版（記録・検索・閲覧のみ）。データは各端末の IndexedDB にだけ保存され、端末間はサーバーを介さず WebRTC で直接同期する。
 
 公開URL: https://hinnsisann.github.io/shiori/
@@ -19,7 +19,17 @@ npm run dev
 `http://localhost:5173/` を開く。本番ビルドの確認は `npm run build` の後 `npm run preview`（`http://localhost:4173/`）。
 検査一式は `npm run check`（lint・型検査・テスト・build）。
 
-初回は空。設定 → デモデータ で「デモ」と明記された匿名のサンプルを追加・一括削除できる。
+初回は空。メニュー → 設定 → デモ空間 で、あなたの記憶とは別のデータベースに「デモ」と明記された匿名サンプルを開ける。
+
+PC の操作: 何もない所をドラッグ／ホイールで移動、Ctrl+ホイール／ピンチで拡大縮小、クリックで開いてそのまま編集、ダブルクリックか N で新しい記憶、Ctrl+K で探す、Esc で一つ戻る。一覧はメニューの「操作」。
+
+## ローカル AI（任意）
+
+[Ollama](https://ollama.com/) をこの PC で起動し、メニュー → 設定 → AI（ローカル）で「モデルを確認」→ モデルを選び「ローカルAIを使う」をオンにする。接続先は localhost のみで、本文は PC の外へ送られない。結果は根拠付きの候補として別に保存され、承認したものだけがつながりになる。AI なしでも全ての操作ができる。
+
+- 公開 URL から使うときは、Ollama に公開元を許可する（例: 環境変数 `OLLAMA_ORIGINS=https://hinnsisann.github.io` を設定して Ollama を再起動）。
+- 埋め込みモデルを選ぶと意味検索と構造の近さによる候補探索が使える。選ばない場合は語句の重なりで候補を探す。
+- 14B 級のモデルは1回の判定に数十秒〜数分かかる。分析はタブを開いている間だけ少しずつ進む。
 
 ## GitHub Pages への公開
 
@@ -59,23 +69,23 @@ attachments/<sha256>   添付の中身（ファイル名はハッシュ）
 ## 構成
 
 ```
-packages/core     型・検索・時間軸・再提示・構想出力・AI 境界（DOM/DB 非依存）
+packages/core     型・検索・カメラ・空間索引・配置・再会・構想出力・AI の検証（DOM/DB 非依存）
 packages/storage  Dexie(IndexedDB) の Repository、変更ログ、マージ、バックアップ
 packages/sync     WebRTC 接続・接続コード・同期プロトコル
-apps/web          React UI（PC: 本棚・作業場・シナプス・構想 / スマホ: 記録・検索・閲覧）、PWA
+apps/web          React UI（PC: ワールド src/ocean、ローカル AI src/ai / スマホ: 記録・検索・閲覧）、PWA
 ```
 
 ## 将来の移植と AI の境界
 
 - **Windows（Tauri 2）**: `apps/web` をそのまま WebView で動かし、`packages/storage` の Repository を SQLite 実装に差し替える。変更ログ（`Change`）とバックアップ形式を変えなければ既存端末と同期・相互取り込みできる。
 - **iOS（SwiftUI）**: 記録専用アプリが `Change` を生成し、`packages/sync/src/session.ts` と同じメッセージ（HELLO → CONFIRM → MANIFEST → REQUEST → RECORD → COMMIT → BLOB_* → ACK）を話せば同期できる。LAN 発見（Bonjour）はその時点で追加する。
-- **AI**: [packages/core/src/ai.ts](packages/core/src/ai.ts) のインターフェースのみ。V1 には実装も擬似結果もない。将来の提案は根拠と確信度付きで保存し、ユーザーが採用したときだけ関係・構想になる。原文は変更しない。
+- **AI**: 検証・プロンプト・型は [packages/core/src/ai.ts](packages/core/src/ai.ts)、Ollama との通信とジョブは [apps/web/src/ai/engine.ts](apps/web/src/ai/engine.ts)。外部 AI への送信はこの版にはない。
 
 ## 未実装・既知の不具合
 
 - iPhone 実機 Safari、Windows⇔iPhone 実同期、第三者環境からの公開 URL 確認は**未確認**（[TEST_REPORT](docs/TEST_REPORT.md)）。
-- AI による関係候補・分析は未実装（意図的）。
+- AI の候補表示は実モデルで UI 上の最後まで未確認（[PROGRESS](docs/PROGRESS.md)）。
 - iPhone→PC の応答コードは、PC のカメラ読取かコピー＆ペーストで渡す必要がある。
 - 添付の上限は1ファイル 200 MB（暫定）。端末の空き容量によってはそれ以下で失敗する。
-- スキーマ移行は version 1 のみで、移行経路の実例がない。
+- データベースは version 2（V1 から追加のみの移行、[MIGRATION](docs/MIGRATION.md)）。
 - Windows ネイティブ版・iOS ネイティブ版はない。

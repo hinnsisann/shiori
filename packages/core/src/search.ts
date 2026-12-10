@@ -7,12 +7,17 @@ export interface SearchFilters {
   to?: string;
   categoryId?: string;
   bookmarkedOnly?: boolean;
+  /** Notes with an attachment whose MIME type starts with this, e.g. 'image/' (FIND-02). */
+  attachmentPrefix?: string;
+  connectedOnly?: boolean;
 }
 
 export interface SearchContext {
   attachmentsByNote: Map<string, Attachment[]>;
   categories: Map<string, Category>;
   bookmarked: Set<string>;
+  /** Notes with at least one link; needed for connectedOnly. */
+  connected?: Set<string>;
 }
 
 export interface Snippet {
@@ -95,6 +100,8 @@ export class SearchIndex {
       if (note.deletedAt) continue;
       if (filters.categoryId && !note.categoryIds.includes(filters.categoryId)) continue;
       if (filters.bookmarkedOnly && !ctx.bookmarked.has(note.id)) continue;
+      if (filters.connectedOnly && !ctx.connected?.has(note.id)) continue;
+      if (filters.attachmentPrefix && !(ctx.attachmentsByNote.get(note.id) ?? []).some((a) => a.mime.startsWith(filters.attachmentPrefix!))) continue;
       if (filters.from || filters.to) {
         const day = localDate(note.createdAt);
         if (filters.from && day < filters.from) continue;

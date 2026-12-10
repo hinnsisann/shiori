@@ -1,0 +1,560 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { Bookmark, BookmarkCheck, Ellipsis, Link2, Plus, X } from 'lucide-react';
+import { RELATION_LABELS, formatDate, noteTitle, relationKind } from '@shiori/core';
+import type { AiCandidate, Change, Note } from '@shiori/core';
+import { describeStorageError } from '@shiori/storage';
+import { AttachmentView, NotePicker, RichText } from '../app/components';
+import { useNotify, useRepo, useSettings } from '../app/context';
+import { requestPersistence } from '../app/useDraft';
+import { useOcean } from './actions';
+
+type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error';
+
+const COMMIT_IDLE_MS = 1500;
+const DRAFT_MS = 300;
+const DAY_MS = 86_400_000;
+
+/**
+ * NOTE-02..06: the note opens where it lies in the world, and its text is
+ * edited directly — no edit mode. Typing goes to a durable draft within
+ * 300 ms; a revision is committed after a pause, on blur and on close, so
+ * history keeps the version before editing and the final one.
+ */
+function useNoteEditor(note: Note) {
+  const repo = useRepo();
+  const [body, setBody] = useState(note.body);
+  const [state, setState] = useState<SaveState>('idle');
+  const latest = useRef(note.body);
+  const committed = useRef(note.body);
+  const composing = useRef(false);
+  const draftTimer = useRef(0);
+  const commitTimer = useRef(0);
+  const draftKey = `edit:${note.id}`;
+
+  const commit = useCallback(async () => {
+    clearTimeout(commitTimer.current);
+    const text = latest.current;
+    if (text === committed.current) return;
+    setState('saving');
+    try {
+      await repo.updateNote(note.id, { body: text });
+      committed.current = text;
+      await repo.db.drafts.delete(draftKey);
+      setState(latest.current === text ? 'saved' : 'pending');
+      void requestPersistence();
+    } catch (error) {
+      setState('error');
+      throw error;
+    }
+  }, [repo, note.id, draftKey]);
+
+  const schedule = useCallback(() => {
+    if (composing.current) return;
+    setState('pending');
+    clearTimeout(draftTimer.current);
+    clearTimeout(commitTimer.current);
+    draftTimer.current = window.setTimeout(() => {
+      void repo.db.drafts.put({ id: draftKey, content: latest.current, files: [], updatedAt: new Date().toISOString() });
+    }, DRAFT_MS);
+    commitTimer.current = window.setTimeout(() => void commit().catch(() => {}), COMMIT_IDLE_MS);
+  }, [repo, draftKey, commit]);
+
+  const change = (text: string) => {
+    latest.current = text;
+    setBody(text);
+    schedule();
+  };
+
+  // Flush before leaving: closing the panel, switching notes, hiding the tab.
+  useEffect(() => {
+    const flush = () => document.visibilityState === 'hidden' && void commit().catch(() => {});
+    document.addEventListener('visibilitychange', flush);
+    window.addEventListener('pagehide', flush);
+    return () => {
+      document.removeEventListener('visibilitychange', flush);
+      window.removeEventListener('pagehide', flush);
+      clearTimeout(draftTimer.current);
+      void commit().catch(() => {});
+    };
+  }, [commit]);
+
+  // A remote revision arriving while the field is untouched replaces what is shown.
+  useEffect(() => {
+    if (latest.current === committed.current && note.body !== committed.current) {
+      latest.current = committed.current = note.body;
+      setBody(note.body);
+    }
+  }, [note.body]);
+
+  return {
+    body,
+    state,
+    change,
+    commit,
+    compositionStart: () => (composing.current = true),
+    compositionEnd: (text: string) => {
+      composing.current = false;
+      change(text);
+    },
+    draftKey,
+  };
+}
+
+function SaveStatus({ state, onRetry, text }: { state: SaveState; onRetry(): void; text: string }) {
+  if (state === 'error')
+    return (
+      <span className="focus-status error" role="alert">
+        保存できませんでした。入力は残っています。
+        <button type="button" className="link" onClick={onRetry}>
+          再試行
+        </button>
+        <button type="button" className="link" onClick={() => void navigator.clipboard.writeText(text)}>
+          本文をコピー
+        </button>
+      </span>
+    );
+  const label = state === 'pending' ? '入力中' : state === 'saving' ? '保存中…' : state === 'saved' ? '保存済み' : '';
+  return (
+    <span className="focus-status" aria-live="polite">
+      {label}
+    </span>
+  );
+}
+
+function History({ note, onClose }: { note: Note; onClose(): void }) {
+  const repo = useRepo();
+  const notify = useNotify();
+  const history = useLiveQuery(() => repo.history(note.id), [repo, note.rev]);
+  const [open, setOpen] = useState<Change | null>(null);
+  const versions = (history ?? []).filter((c) => c.record).reverse();
+  return (
+    <section className="focus-section">
+      <header>
+        <h3>履歴（{versions.length}版）</h3>
+        <button type="button" className="icon-button" onClick={onClose} aria-label="履歴を閉じる">
+          <X size={14} />
+        </button>
+      </header>
+      <ol className="plain history">
+        {versions.map((c, i) => (
+          <li key={c.opId}>
+            <button type="button" className="link" onClick={() => setOpen(open?.opId === c.opId ? null : c)}>
+              {formatDate(c.at)}
+            </button>
+            <span className="muted small">
+              {i === versions.length - 1 ? ' 初版' : ''}
+              {c.rev === note.rev ? ' 現在' : ''}
+              {c.originDeviceId === repo.deviceId ? '' : ' 別の端末'}
+            </span>
+            {open?.opId === c.opId && (
+              <div className="history-body">
+                <RichText text={(c.record as Note).body || '（本文なし）'} />
+                {c.rev !== note.rev && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void repo
+                        .updateNote(note.id, { body: (c.record as Note).body })
+                        .then(() => notify('この版を新しい版として復元しました（履歴は残ります）'))
+                        .catch((e) => notify(describeStorageError(e), 'error'))
+                    }
+                  >
+                    この版に戻す
+                  </button>
+                )}
+              </div>
+            )}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function Conflicts({ note }: { note: Note }) {
+  const repo = useRepo();
+  const conflicts = useLiveQuery(() => repo.db.conflicts.where('entityId').equals(note.id).filter((c) => !c.resolved).toArray(), [repo, note.id]);
+  if (!conflicts?.length) return null;
+  return (
+    <div className="focus-conflict" role="alert">
+      <strong>別の端末と同時に編集された版があります。どちらも保存されています。</strong>
+      {conflicts.map((c) => {
+        const lost = c.lostRecord as Note | null;
+        return (
+          <div key={c.id}>
+            {lost ? <RichText text={lost.body || '（本文なし）'} /> : <p className="small">もう一方の端末では完全に削除されていました。</p>}
+            <div className="row">
+              {lost && (
+                <button type="button" onClick={() => void repo.updateNote(note.id, { body: lost.body }).then(() => repo.db.conflicts.update(c.id, { resolved: true }))}>
+                  こちらの版を採用
+                </button>
+              )}
+              <button type="button" onClick={() => void repo.db.conflicts.update(c.id, { resolved: true })}>
+                確認済みにする
+              </button>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function CandidateItem({ c, otherId }: { c: AiCandidate; otherId: string }) {
+  const repo = useRepo();
+  const notify = useNotify();
+  const { world, jumpTo, pushUndo } = useOcean();
+  const other = world.notes.get(otherId);
+  const [why, setWhy] = useState(false);
+  if (!other) return null;
+  const accept = async () => {
+    try {
+      await repo.acceptCandidate(c.id);
+      pushUndo({ label: '候補の承認', undo: () => repo.reopenCandidate(c.id), redo: () => repo.acceptCandidate(c.id).then(() => {}) });
+    } catch (e) {
+      notify(describeStorageError(e), 'error');
+    }
+  };
+  const reject = async () => {
+    await repo.rejectCandidate(c.id);
+    pushUndo({ label: '候補の拒否', undo: () => repo.reopenCandidate(c.id), redo: () => repo.rejectCandidate(c.id) });
+  };
+  return (
+    <li className={`candidate${c.exploratory ? ' exploratory' : ''}`}>
+      <button type="button" className="link" onClick={() => jumpTo(`memory:${other.id}`)}>
+        {noteTitle(other, world.attachments.get(other.id))}
+      </button>
+      <span className="muted small">
+        {RELATION_LABELS[c.type]}
+        {c.exploratory ? '・探索的な仮説' : ''}・AI候補（{c.modelId}）
+      </span>
+      <p className="small">{c.reason}</p>
+      {why && (
+        <div className="candidate-why small">
+          {c.sharedStructure && <p>共通する構造：{c.sharedStructure}</p>}
+          {c.possibleUse && <p>使い道：{c.possibleUse}</p>}
+          <ul className="plain">
+            {c.evidence.map((e, i) => (
+              <li key={i}>
+                <button type="button" className="link" onClick={() => jumpTo(`memory:${e.noteId}`)}>
+                  「{e.quote}」
+                </button>
+              </li>
+            ))}
+          </ul>
+          {!!c.limitations.length && <p className="muted">限界：{c.limitations.join('／')}</p>}
+        </div>
+      )}
+      <div className="row small">
+        <button type="button" onClick={() => void accept()}>
+          つなげる
+        </button>
+        <button type="button" onClick={() => void reject()}>
+          不要
+        </button>
+        <button type="button" className="link" onClick={() => setWhy(!why)} aria-expanded={why}>
+          根拠
+        </button>
+        <span className="rate" role="group" aria-label="役に立つか（任意）">
+          <button type="button" className={c.rating === 1 ? 'on' : ''} aria-pressed={c.rating === 1} onClick={() => void repo.rateCandidate(c.id, c.rating === 1 ? 0 : 1)}>
+            役立つ
+          </button>
+          <button type="button" className={c.rating === -1 ? 'on' : ''} aria-pressed={c.rating === -1} onClick={() => void repo.rateCandidate(c.id, c.rating === -1 ? 0 : -1)}>
+            的外れ
+          </button>
+        </span>
+      </div>
+    </li>
+  );
+}
+
+function Links({ note }: { note: Note }) {
+  const { world, jumpTo, disconnect } = useOcean();
+  const settings = useSettings();
+  const [exploring, setExploring] = useState(false);
+  const relations = world.relations.filter((r) => r.sourceNoteId === note.id || r.targetNoteId === note.id);
+  const candidates = world.candidates.filter((c) => c.sourceId === note.id || c.targetId === note.id);
+  const normal = candidates.filter((c) => !c.exploratory);
+  const exploratory = candidates.filter((c) => c.exploratory);
+  if (!relations.length && !candidates.length) return null;
+  return (
+    <section className="focus-section">
+      {!!relations.length && (
+        <>
+          <h3>つながり</h3>
+          <ul className="plain links">
+            {relations.map((r) => {
+              const otherId = r.sourceNoteId === note.id ? r.targetNoteId : r.sourceNoteId;
+              const other = world.notes.get(otherId);
+              if (!other) return null;
+              return (
+                <li key={r.id}>
+                  <button type="button" className="link" onClick={() => jumpTo(`memory:${otherId}`)}>
+                    {noteTitle(other, world.attachments.get(otherId))}
+                  </button>
+                  <span className="muted small">
+                    {RELATION_LABELS[relationKind(r.type)]}・{r.origin === 'ai' ? `AI候補を承認（${r.modelId ?? '不明なモデル'}）` : r.origin === 'demo' ? 'デモ' : '手動'}
+                    {r.reason ? `・${r.reason}` : ''}
+                  </span>
+                  <button type="button" className="link small" onClick={() => void disconnect(r.id)}>
+                    解除
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+      {!!normal.length && (
+        <>
+          <h3>AIの接続候補</h3>
+          <ul className="plain">
+            {normal.slice(0, 3).map((c) => (
+              <CandidateItem key={c.id} c={c} otherId={c.sourceId === note.id ? c.targetId : c.sourceId} />
+            ))}
+          </ul>
+          {normal.length > 3 && <p className="muted small">ほか{normal.length - 3}件は検索の「AI候補」から見られます。</p>}
+        </>
+      )}
+      {!!exploratory.length && settings.ai.enabled && (
+        <>
+          <button type="button" className="link small" onClick={() => setExploring(!exploring)} aria-expanded={exploring}>
+            探索的な仮説を{exploring ? '隠す' : `見る（${exploratory.length}）`}
+          </button>
+          {exploring && (
+            <ul className="plain">
+              {exploratory.map((c) => (
+                <CandidateItem key={c.id} c={c} otherId={c.sourceId === note.id ? c.targetId : c.sourceId} />
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+function AroundThen({ note }: { note: Note }) {
+  const { world, jumpTo } = useOcean();
+  const nearby = useMemo(() => {
+    const t = Date.parse(note.createdAt);
+    return [...world.notes.values()]
+      .filter((n) => n.id !== note.id && Math.abs(Date.parse(n.createdAt) - t) <= DAY_MS)
+      .sort((a, b) => Math.abs(Date.parse(a.createdAt) - t) - Math.abs(Date.parse(b.createdAt) - t))
+      .slice(0, 10);
+  }, [world.notes, note]);
+  return (
+    <section className="focus-section">
+      <h3>同じ頃の記憶（前後24時間）</h3>
+      {!nearby.length && <p className="muted small">この前後の記憶はありません。</p>}
+      <ul className="plain">
+        {nearby.map((n) => (
+          <li key={n.id}>
+            <button type="button" className="link" onClick={() => jumpTo(`memory:${n.id}`)}>
+              {noteTitle(n, world.attachments.get(n.id))}
+            </button>{' '}
+            <span className="muted small">{formatDate(n.createdAt)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+type Extra = 'history' | 'title' | 'revisit' | 'around' | 'connect' | null;
+
+export function FocusNote({ note, onClose }: { note: Note; onClose(): void }) {
+  const repo = useRepo();
+  const notify = useNotify();
+  const settings = useSettings();
+  const { world, connect, thinkHere, growConcept } = useOcean();
+  const editor = useNoteEditor(note);
+  const [menu, setMenu] = useState(false);
+  const [extra, setExtra] = useState<Extra>(null);
+  const files = world.attachments.get(note.id) ?? [];
+  const bookmark = world.bookmarks.get(note.id);
+  const pendingEdit = useLiveQuery(() => repo.db.drafts.get(editor.draftKey), [repo, editor.draftKey]);
+  const [offerRestore, setOfferRestore] = useState(true);
+
+  useEffect(() => {
+    void repo.recordRecall(note.id, 'opened');
+  }, [repo, note.id]);
+
+  const addFiles = async (list: File[]) => {
+    if (!list.length) return;
+    try {
+      const stored = [];
+      for (const f of list) stored.push(await repo.storeBlob(f, f.name));
+      await repo.addAttachments(note.id, stored);
+    } catch (error) {
+      notify(describeStorageError(error), 'error');
+    }
+  };
+
+  const run = (fn: () => Promise<unknown>) => {
+    setMenu(false);
+    void fn().catch((e) => notify(describeStorageError(e), 'error'));
+  };
+
+  return (
+    <div
+      className="focus"
+      role="dialog"
+      aria-label={noteTitle(note, files)}
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault();
+        void addFiles(Array.from(e.dataTransfer.files));
+      }}
+    >
+      <header className="focus-head">
+        <time className="focus-date" dateTime={note.createdAt}>
+          {formatDate(note.createdAt)}
+          {note.demo ? '・デモ' : ''}
+        </time>
+        <SaveStatus state={editor.state} text={editor.body} onRetry={() => void editor.commit().catch((e) => notify(describeStorageError(e), 'error'))} />
+        <span className="focus-tools">
+          <button type="button" className="icon-button" onClick={() => void repo.toggleBookmark('note', note.id)} aria-pressed={!!bookmark} aria-label={bookmark ? '栞を外す' : '栞を挟む'} title={bookmark ? '栞を外す' : '栞を挟む'}>
+            {bookmark ? <BookmarkCheck size={18} /> : <Bookmark size={18} />}
+          </button>
+          <button type="button" className="icon-button" onClick={() => setExtra(extra === 'connect' ? null : 'connect')} aria-expanded={extra === 'connect'} aria-label="ほかの記憶とつなげる" title="つなげる">
+            <Link2 size={18} />
+          </button>
+          <span className="menu-anchor">
+            <button type="button" className="icon-button" onClick={() => setMenu(!menu)} aria-expanded={menu} aria-haspopup="menu" aria-label="その他" title="その他">
+              <Ellipsis size={18} />
+            </button>
+            {menu && (
+              <div className="menu" role="menu" onKeyDown={(e) => e.key === 'Escape' && setMenu(false)}>
+                <button type="button" role="menuitem" onClick={() => (setMenu(false), setExtra('history'))}>
+                  履歴
+                </button>
+                <button type="button" role="menuitem" onClick={() => (setMenu(false), setExtra('title'))}>
+                  表示名を変える
+                </button>
+                {bookmark && (
+                  <button type="button" role="menuitem" onClick={() => (setMenu(false), setExtra('revisit'))}>
+                    再会日を決める
+                  </button>
+                )}
+                <button type="button" role="menuitem" onClick={() => (setMenu(false), setExtra('around'))}>
+                  同じ頃の記憶
+                </button>
+                <button type="button" role="menuitem" onClick={() => run(() => thinkHere([note.id]))}>
+                  作業場に置く
+                </button>
+                <button type="button" role="menuitem" onClick={() => run(() => growConcept([note.id], false))}>
+                  構想にする（自分で書く）
+                </button>
+                {settings.ai.enabled && settings.ai.llmModel && (
+                  <button type="button" role="menuitem" onClick={() => run(() => growConcept([note.id], true))}>
+                    AIと構想を育てる
+                  </button>
+                )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="danger"
+                  onClick={() =>
+                    run(async () => {
+                      await editor.commit();
+                      await repo.trashNote(note.id);
+                      notify('ゴミ箱へ移しました（設定のゴミ箱から戻せます）');
+                      onClose();
+                    })
+                  }
+                >
+                  ゴミ箱へ
+                </button>
+              </div>
+            )}
+          </span>
+          <button type="button" className="icon-button" onClick={onClose} aria-label="閉じる（Esc）" title="閉じる（Esc）">
+            <X size={18} />
+          </button>
+        </span>
+      </header>
+
+      {pendingEdit && offerRestore && pendingEdit.content !== note.body && editor.state === 'idle' && (
+        <div className="focus-conflict" role="alert">
+          前回、確定されなかった編集が残っています。
+          <button type="button" onClick={() => (editor.change(pendingEdit.content), setOfferRestore(false))}>
+            復元する
+          </button>
+          <button type="button" onClick={() => void repo.db.drafts.delete(editor.draftKey).then(() => setOfferRestore(false))}>
+            破棄する
+          </button>
+        </div>
+      )}
+      <Conflicts note={note} />
+
+      <textarea
+        className="focus-body"
+        value={editor.body}
+        aria-label="本文"
+        placeholder="本文"
+        onChange={(e) => editor.change(e.target.value)}
+        onCompositionStart={editor.compositionStart}
+        onCompositionEnd={(e) => editor.compositionEnd(e.currentTarget.value)}
+        onBlur={() => void editor.commit().catch(() => {})}
+        onPaste={(e) => {
+          const pasted = Array.from(e.clipboardData.files);
+          if (pasted.length) {
+            e.preventDefault();
+            void addFiles(pasted);
+          }
+        }}
+      />
+
+      <div className="focus-files">
+        {files.map((a) => (
+          <AttachmentView key={a.id} attachment={a} compact />
+        ))}
+        <label className="icon-button add-file" title="添付を追加" aria-label="添付を追加">
+          <Plus size={18} />
+          <input type="file" multiple hidden onChange={(e) => void addFiles(Array.from(e.target.files ?? [])).finally(() => (e.target.value = ''))} />
+        </label>
+      </div>
+
+      {extra === 'connect' && (
+        <section className="focus-section">
+          <NotePicker
+            exclude={[note.id]}
+            label="つなげる記憶を検索"
+            onPick={(other) => {
+              setExtra(null);
+              void connect(note.id, other.id);
+            }}
+          />
+        </section>
+      )}
+      {extra === 'title' && (
+        <section className="focus-section">
+          <label className="field">
+            <span className="field-label">表示名（本文は変わりません）</span>
+            <input
+              defaultValue={note.titleOverride ?? ''}
+              placeholder={noteTitle({ ...note, titleOverride: null }, files)}
+              autoFocus
+              onBlur={(e) => e.target.value.trim() !== (note.titleOverride ?? '') && void repo.updateNote(note.id, { titleOverride: e.target.value.trim() || null })}
+            />
+          </label>
+        </section>
+      )}
+      {extra === 'revisit' && bookmark && (
+        <section className="focus-section">
+          {(
+            <label className="field">
+              <span className="field-label">再会日（この日以降に静かに候補になります）</span>
+              <input type="date" autoFocus value={bookmark.revisitAt?.slice(0, 10) ?? ''} onChange={(e) => void repo.setRevisit('note', note.id, e.target.value ? new Date(`${e.target.value}T00:00:00`).toISOString() : null)} />
+            </label>
+          )}
+        </section>
+      )}
+      {extra === 'history' && <History note={note} onClose={() => setExtra(null)} />}
+      {extra === 'around' && <AroundThen note={note} />}
+      <Links note={note} />
+    </div>
+  );
+}

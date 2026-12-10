@@ -12,9 +12,10 @@ export async function createWorkspace(repo: Repo, name: string): Promise<Workspa
 
 /**
  * Places note references (never copies of the text, WORK-04) to the right of
- * what is already on the board, skipping notes that are already there.
+ * what is already in the workspace, skipping notes that are already there.
+ * Offsets are relative to the workspace label; `top` keeps new cards below it.
  */
-export async function addNotesToWorkspace(repo: Repo, workspaceId: string, noteIds: string[]): Promise<number> {
+export async function addNotesToWorkspace(repo: Repo, workspaceId: string, noteIds: string[], top = 52): Promise<number> {
   const existing = await repo.db.nodes.where('workspaceId').equals(workspaceId).toArray();
   const present = new Set(existing.filter((n) => n.kind === 'note').map((n) => n.refId));
   const fresh = noteIds.filter((id) => !present.has(id));
@@ -29,7 +30,7 @@ export async function addNotesToWorkspace(repo: Repo, workspaceId: string, noteI
       url: null,
       sourceType: null,
       x: startX + (i % columns) * (NOTE_CARD.width + 40),
-      y: Math.floor(i / columns) * (NOTE_CARD.height + 40),
+      y: top + Math.floor(i / columns) * (NOTE_CARD.height + 40),
       ...NOTE_CARD,
     }),
   );

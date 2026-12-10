@@ -161,6 +161,18 @@ const SAMPLES: [string, number][] = [
   ['物語の小道具：開けるたびに違う曲が鳴るオルゴール。', 2],
 ];
 
+/**
+ * The four notes of the demonstration scenario (spec 25), always included and
+ * deliberately left unlinked: whether A and B share a structure is for the
+ * real AI to propose or not, and C and D are linked by hand during the demo.
+ */
+const SCENARIO: [string, number][] = [
+  ['複数センサから直接観測できない状態を推定したい。', 1],
+  ['断片的なメモから自分の思考の背景を取り戻したい。', 1],
+  ['毎日の空を集めたい。', 0],
+  ['環境音をそのまま記録したい。', 0],
+];
+
 const CATEGORIES: [string, string][] = [
   ['暮らし（デモ）', '#7d8f69'],
   ['思考（デモ）', '#6f8592'],
@@ -220,6 +232,11 @@ export async function addDemoData(repo: Repo): Promise<number> {
   const others = shuffle(SAMPLES.map((_, i) => i).filter((i) => !linked.has(i)));
   const picked = [...linked, ...others].slice(0, Math.min(times.length, SAMPLES.length));
   const notes = new Map<number, Note>();
+  // Scenario notes are written two days ago so they sit among the others, not on top of today.
+  const scenarioAt = Date.now() - 2 * 86_400_000;
+  for (const [k, [body, category]] of SCENARIO.entries()) {
+    await repo.createNote({ body, createdAt: new Date(scenarioAt + k * 3_600_000).toISOString(), demo: true, categoryIds: [categories[category].id] });
+  }
   for (const [k, index] of picked.entries()) {
     const [body, category] = SAMPLES[index];
     const createdAt = new Date(times[k]).toISOString();
@@ -247,7 +264,7 @@ export async function addDemoData(repo: Repo): Promise<number> {
   });
   await repo.write(ops);
   await repo.setMeta('demoCategoryIds', categories.map((c) => c.id));
-  return notes.size;
+  return notes.size + SCENARIO.length;
 }
 
 export async function removeDemoData(repo: Repo): Promise<number> {
@@ -256,4 +273,16 @@ export async function removeDemoData(repo: Repo): Promise<number> {
   const ids = (await repo.getMeta<string[]>('demoCategoryIds')) ?? [];
   await repo.write(ids.map((id) => ({ type: 'category' as const, id, remove: true as const })));
   return demo.length;
+}
+
+const SPACE_KEY = 'shiori:space';
+export const DEMO_DB = 'shiori-demo';
+
+/** The demo lives in its own database, so it never mixes with the user's memories. */
+export const inDemoSpace = () => localStorage.getItem(SPACE_KEY) === 'demo';
+
+export function switchSpace(demo: boolean) {
+  if (demo) localStorage.setItem(SPACE_KEY, 'demo');
+  else localStorage.removeItem(SPACE_KEY);
+  location.reload();
 }

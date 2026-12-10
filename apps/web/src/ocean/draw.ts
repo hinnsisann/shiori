@@ -1,0 +1,263 @@
+import { toScreen } from '@shiori/core';
+import type { Camera, Point, Size } from '@shiori/core';
+import type { Item, World } from './useWorld';
+
+/** Level of detail: 0 far (dots), 1 dots with names, 2 near (DOM content). Focus is the editor itself. */
+export type Lod = 0 | 1 | 2;
+const STEPS = [0.25, 0.65];
+
+/** 10% hysteresis so the view does not flicker at a boundary (spec 06). */
+export function nextLod(prev: Lod, z: number): Lod {
+  let lod = prev;
+  while (lod < 2 && z >= STEPS[lod] * 1.1) lod = (lod + 1) as Lod;
+  while (lod > 0 && z < STEPS[lod - 1] * 0.9) lod = (lod - 1) as Lod;
+  return lod;
+}
+
+export const initialLod = (z: number): Lod => (z < STEPS[0] ? 0 : z < STEPS[1] ? 1 : 2);
+
+const INK = '#222222';
+const SUB = '#555555';
+const WEAK = '#707070';
+const LINE = '#c4c4c4';
+const DARK = '#444444';
+const BG = '#fafafa';
+const FONT = '"Hiragino Sans", "Yu Gothic UI", Meiryo, system-ui, sans-serif';
+
+/** Screen radius of a memory dot: isolated 3 px, up to 12 px by real connections (SYN-H03). */
+export function dotRadius(degree: number, lod: Lod): number {
+  const r = Math.min(12, 3 + 1.5 * Math.sqrt(degree));
+  return lod === 0 ? Math.max(2.5, r * 0.85) : r;
+}
+
+export interface DrawState {
+  world: World;
+  cam: Camera;
+  size: Size;
+  lod: Lod;
+  visible: Item[];
+  selected: ReadonlySet<string>;
+  focusId: string | null;
+  labelFor(item: Item): string;
+  /** Notes offered by resurfacing mode A: drawn with a thin outline. */
+  recall: ReadonlySet<string>;
+  showAllLinks: boolean;
+  connectFrom: Item | null;
+  pointer: Point | null;
+  band: { x0: number; y0: number; x1: number; y1: number } | null;
+}
+
+/** Where the line from a rectangle's centre toward `p` leaves the rectangle. */
+function exitPoint(r: { x: number; y: number; w: number; h: number }, p: Point, pad: number): Point {
+  const dx = p.x - r.x;
+  const dy = p.y - r.y;
+  if (!dx && !dy) return { x: r.x, y: r.y };
+  const sx = (r.w / 2 + pad) / Math.abs(dx || 1e-9);
+  const sy = (r.h / 2 + pad) / Math.abs(dy || 1e-9);
+  const s = Math.min(sx, sy, 1);
+  return { x: r.x + dx * s, y: r.y + dy * s };
+}
+
+function segment(state: DrawState, a: Item, b: Item): [Point, Point] {
+  const { cam, size, lod } = state;
+  if (lod === 2) {
+    const pa = exitPoint(a, b, 6);
+    const pb = exitPoint(b, a, 6);
+    return [toScreen(cam, size, pa.x, pa.y), toScreen(cam, size, pb.x, pb.y)];
+  }
+  return [toScreen(cam, size, a.x, a.y), toScreen(cam, size, b.x, b.y)];
+}
+
+function inView(p: Point, q: Point, size: Size) {
+  return !(Math.max(p.x, q.x) < 0 || Math.min(p.x, q.x) > size.width || Math.max(p.y, q.y) < 0 || Math.min(p.y, q.y) > size.height);
+}
+
+export function drawWorld(ctx: CanvasRenderingContext2D, state: DrawState) {
+  const { world, size, lod, cam } = state;
+  ctx.clearRect(0, 0, size.width, size.height);
+  const item = (kind: 'memory' | 'concept', id: string) => world.items.get(`${kind}:${id}`);
+  const near = new Set<string>([...state.selected, ...(state.focusId ? [state.focusId] : [])]);
+
+  // Links sit under everything else (LOD-04). Lines are tested by their own bounds, not only their ends.
+  ctx.lineWidth = 1;
+  for (const r of world.relations) {
+    const a = item('memory', r.sourceNoteId);
+    const b = item('memory', r.targetNoteId);
+    if (!a || !b) continue;
+    const emphasised = near.has(a.id) || near.has(b.id);
+    const hub = (world.degree.get(r.sourceNoteId) ?? 0) >= 3 || (world.degree.get(r.targetNoteId) ?? 0) >= 3;
+    if (!state.showAllLinks && !emphasised && lod === 0 && !hub) continue;
+    const [p, q] = segment(state, a, b);
+    if (!inView(p, q, size)) continue;
+    ctx.strokeStyle = emphasised ? DARK : LINE;
+    ctx.globalAlpha = emphasised || state.showAllLinks ? 1 : lod === 0 ? 0.6 : 0.85;
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(q.x, q.y);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  // Links drawn on old boards between cards stay where the user put them.
+  for (const e of world.edges) {
+    const a = world.items.get(`node:${e.sourceNodeId}`);
+    const b = world.items.get(`node:${e.targetNodeId}`);
+    if (!a || !b) continue;
+    const [p, q] = segment(state, a, b);
+    if (!inView(p, q, size)) continue;
+    ctx.strokeStyle = near.has(a.id) || near.has(b.id) ? DARK : LINE;
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(q.x, q.y);
+    ctx.stroke();
+  }
+
+  // AI candidates: dashed, only around the note being looked at, at most three (11.1 step 6).
+  const anchorId = state.focusId ?? (state.selected.size === 1 ? [...state.selected][0] : null);
+  if (anchorId?.startsWith('memory:')) {
+    const noteId = anchorId.slice('memory:'.length);
+    const shown = world.candidates.filter((c) => !c.exploratory && (c.sourceId === noteId || c.targetId === noteId)).slice(0, 3);
+    ctx.strokeStyle = WEAK;
+    ctx.setLineDash([5, 4]);
+    for (const c of shown) {
+      const a = item('memory', c.sourceId);
+      const b = item('memory', c.targetId);
+      if (!a || !b) continue;
+      const [p, q] = segment(state, a, b);
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(q.x, q.y);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
+
+  // Concept → source notes, shown when the concept is the one being looked at.
+  if (anchorId?.startsWith('concept:')) {
+    const concept = world.concepts.get(anchorId.slice('concept:'.length));
+    const c = world.items.get(anchorId);
+    if (concept && c) {
+      ctx.strokeStyle = LINE;
+      ctx.setLineDash([2, 3]);
+      for (const id of concept.sourceNoteIds) {
+        const n = item('memory', id);
+        if (!n) continue;
+        const [p, q] = segment(state, c, n);
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(q.x, q.y);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+    }
+  }
+
+  if (state.connectFrom && state.pointer) {
+    const p = toScreen(cam, size, state.connectFrom.x, state.connectFrom.y);
+    ctx.strokeStyle = INK;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(state.pointer.x, state.pointer.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  if (lod < 2) drawFar(ctx, state);
+
+  if (state.band) {
+    const { x0, y0, x1, y1 } = state.band;
+    ctx.strokeStyle = SUB;
+    ctx.setLineDash([3, 3]);
+    ctx.strokeRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0));
+    ctx.setLineDash([]);
+  }
+}
+
+/** Far view: real notes as marks whose shape says what they are (P07: not colour alone). */
+function drawFar(ctx: CanvasRenderingContext2D, state: DrawState) {
+  const { world, cam, size, lod } = state;
+  const labels: { item: Item; p: Point; r: number; priority: number }[] = [];
+  for (const it of state.visible) {
+    if (it.kind === 'card') continue;
+    const p = toScreen(cam, size, it.x, it.y);
+    if (it.kind === 'workspace') {
+      labels.push({ item: it, p, r: 0, priority: 3 });
+      continue;
+    }
+    const degree = it.kind === 'memory' ? (world.degree.get(it.targetId) ?? 0) : 4;
+    const r = dotRadius(degree, lod);
+    const selected = state.selected.has(it.id) || state.focusId === it.id;
+    ctx.fillStyle = it.kind === 'concept' ? INK : selected ? INK : DARK;
+    ctx.strokeStyle = DARK;
+    ctx.beginPath();
+    if (it.kind === 'concept') {
+      ctx.moveTo(p.x, p.y - r - 1);
+      ctx.lineTo(p.x + r + 1, p.y);
+      ctx.lineTo(p.x, p.y + r + 1);
+      ctx.lineTo(p.x - r - 1, p.y);
+      ctx.closePath();
+      ctx.fill();
+    } else if (it.variant === 'image') {
+      ctx.fillRect(p.x - r, p.y - r, r * 2, r * 2);
+    } else if (it.variant === 'audio' || it.variant === 'file') {
+      ctx.lineWidth = 1.5;
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.lineWidth = 1;
+    if (selected || state.recall.has(it.id)) {
+      ctx.strokeStyle = selected ? INK : WEAK;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r + 4, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    const bookmarked = it.kind === 'memory' && world.bookmarks.has(it.targetId);
+    const priority = selected ? 5 : bookmarked ? 4 : state.recall.has(it.id) ? 4 : it.kind === 'concept' ? 3 : Math.min(2.9, degree / 4);
+    // Far away only a few names are shown; nearer, every name that fits.
+    if (lod === 1 || priority >= 3 || degree >= 4) labels.push({ item: it, p, r, priority });
+  }
+
+  labels.sort((a, b) => b.priority - a.priority);
+  const taken: { x0: number; y0: number; x1: number; y1: number }[] = [];
+  ctx.font = `12px ${FONT}`;
+  ctx.textBaseline = 'middle';
+  let count = 0;
+  const max = lod === 0 ? 14 : 400;
+  for (const l of labels) {
+    if (count >= max) break;
+    let text = state.labelFor(l.item);
+    if (text.length > 14) text = `${text.slice(0, 13)}…`;
+    const w = ctx.measureText(text).width;
+    const x0 = l.p.x + l.r + 5;
+    const box = { x0, y0: l.p.y - 8, x1: x0 + w, y1: l.p.y + 8 };
+    if (box.x1 < 0 || box.x0 > state.size.width || box.y1 < 0 || box.y0 > state.size.height) continue;
+    // Lower-priority names give way; the note itself stays drawn and searchable (LOD-03).
+    if (taken.some((t) => box.x0 < t.x1 && t.x0 < box.x1 && box.y0 < t.y1 && t.y0 < box.y1)) continue;
+    taken.push(box);
+    ctx.fillStyle = BG;
+    ctx.globalAlpha = 0.85;
+    ctx.fillRect(box.x0 - 2, box.y0, w + 4, 16);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = l.item.kind === 'workspace' ? INK : SUB;
+    ctx.fillText(text, x0, l.p.y);
+    count++;
+  }
+}
+
+/** The far-view mark under a screen point; dense spots return every mark around it. */
+export function hitFar(state: Pick<DrawState, 'world' | 'cam' | 'size' | 'lod' | 'visible'>, sx: number, sy: number): Item[] {
+  const hits: { item: Item; d: number }[] = [];
+  for (const it of state.visible) {
+    if (it.kind === 'card') continue;
+    const p = toScreen(state.cam, state.size, it.x, it.y);
+    const d = Math.hypot(p.x - sx, p.y - sy);
+    // At least a 24 px target even for a 3 px dot (LOD-03).
+    if (d <= 12) hits.push({ item: it, d });
+  }
+  return hits.sort((a, b) => a.d - b.d).map((h) => h.item);
+}

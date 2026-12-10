@@ -1,6 +1,6 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
-import { ENTITY_TYPES, SCHEMA_VERSION, sha256Hex } from '@shiori/core';
-import type { Change } from '@shiori/core';
+import { ENTITY_TYPES, SCHEMA_VERSION, isCoord, sha256Hex } from '@shiori/core';
+import type { Change, Placement } from '@shiori/core';
 import { TABLE_OF } from './db';
 import { StorageError, type Repo } from './repo';
 
@@ -32,7 +32,10 @@ export async function exportBackup(repo: Repo): Promise<Uint8Array> {
     records[TABLE_OF[type]] = rows;
     counts[TABLE_OF[type]] = rows.length;
   }
-  const recordsBytes = strToU8(JSON.stringify({ changes, records }));
+  // World positions are device-local and not synced, so the backup is their only copy elsewhere (SAFE-02).
+  const placements = await db.placements.toArray();
+  counts.placements = placements.length;
+  const recordsBytes = strToU8(JSON.stringify({ changes, records, placements }));
   const hashes = new Set<string>();
   for (const c of changes) {
     if (c.entityType === 'attachment' && c.record && 'sha256' in c.record) hashes.add(c.record.sha256);
@@ -80,6 +83,25 @@ export interface ImportResult {
   changes: number;
   applied: number;
   attachmentsAdded: number;
+  placementsAdded: number;
+}
+
+const TARGETS = new Set(['memory', 'concept', 'workspace']);
+
+function isPlacement(value: unknown): value is Placement {
+  const p = value as Placement;
+  return (
+    typeof p === 'object' &&
+    p !== null &&
+    typeof p.targetId === 'string' &&
+    TARGETS.has(p.targetType) &&
+    p.id === `${p.targetType}:${p.targetId}` &&
+    [p.x, p.y, p.w, p.h].every(isCoord) &&
+    p.w > 0 &&
+    p.h > 0 &&
+    typeof p.variant === 'string' &&
+    typeof p.userMoved === 'boolean'
+  );
 }
 
 /** Merges a backup into the current data. Validation happens before anything is written. */
@@ -105,8 +127,10 @@ export async function importBackup(repo: Repo, data: Uint8Array): Promise<Import
   if (manifest.schemaVersion > SCHEMA_VERSION) throw new StorageError('より新しい版のShiOriで作られたバックアップです。アプリを更新してください。');
   if ((await sha256Hex(entries['records.json'])) !== manifest.recordsSha256) throw new StorageError('records.json のハッシュが一致しません。');
 
-  const parsed = JSON.parse(strFromU8(entries['records.json'])) as { changes: unknown[] };
+  const parsed = JSON.parse(strFromU8(entries['records.json'])) as { changes: unknown[]; placements?: unknown[] };
   if (!Array.isArray(parsed.changes) || !parsed.changes.every(isChange)) throw new StorageError('変更履歴の形式が正しくありません。');
+  const placements = parsed.placements ?? [];
+  if (!Array.isArray(placements) || !placements.every(isPlacement)) throw new StorageError('配置データの形式が正しくありません。');
   const changes = parsed.changes as Change[];
 
   const blobs = new Map<string, Uint8Array>();
@@ -133,5 +157,9 @@ export async function importBackup(repo: Repo, data: Uint8Array): Promise<Import
 
   changes.sort((a, b) => (a.originDeviceId < b.originDeviceId ? -1 : a.originDeviceId > b.originDeviceId ? 1 : a.sequence - b.sequence));
   const applied = await repo.applyRemote(changes);
-  return { changes: changes.length, applied, attachmentsAdded };
+  // Positions already on this device win; the backup only fills in the missing ones.
+  const placed = new Set(await repo.db.placements.toCollection().primaryKeys());
+  const missing = placements.filter((p) => !placed.has(p.id));
+  await repo.db.placements.bulkPut(missing);
+  return { changes: changes.length, applied, attachmentsAdded, placementsAdded: missing.length };
 }

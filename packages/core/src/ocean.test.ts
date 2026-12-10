@@ -1,0 +1,156 @@
+import { describe, expect, it } from 'vitest';
+import {
+  SpatialGrid,
+  boundsOf,
+  findFreeSpot,
+  fitCamera,
+  nodeSize,
+  overlaps,
+  panBy,
+  placeMissing,
+  rectBounds,
+  toScreen,
+  toWorld,
+  viewBounds,
+  wheelPixels,
+  workspaceAnchor,
+  workspaceNodeRect,
+  zoomAt,
+} from './index';
+import type { Camera, Placement } from './index';
+import type { Note, Relation, Workspace, WorkspaceNode } from './types';
+
+const size = { width: 1280, height: 720 };
+
+function note(id: string, createdAt: string, body = 'メモ'): Note {
+  return { id, schemaVersion: 1, createdAt, updatedAt: createdAt, rev: `r-${id}`, lamport: 1, body, titleOverride: null, summaryOverride: null, categoryIds: [], attachmentIds: [], createdTimeZone: 'Asia/Tokyo', deletedAt: null, demo: false };
+}
+
+const emptyInput = { attachmentsByNote: new Map(), relations: [] as Relation[], concepts: [], workspaces: [] as Workspace[], nodesByWorkspace: new Map<string, WorkspaceNode[]>() };
+
+describe('camera (T06)', () => {
+  const cam: Camera = { cx: 123.25, cy: -40.5, z: 0.37 };
+
+  it('round-trips world and screen coordinates', () => {
+    for (const [x, y] of [
+      [0, 0],
+      [1e6, -3.5],
+      [-845.125, 77],
+    ]) {
+      const s = toScreen(cam, size, x, y);
+      const w = toWorld(cam, size, s.x, s.y);
+      expect(Math.abs(w.x - x)).toBeLessThan(1e-6);
+      expect(Math.abs(w.y - y)).toBeLessThan(1e-6);
+    }
+  });
+
+  it('keeps the point under the pointer fixed while zooming', () => {
+    const pointer = { x: 900, y: 140 };
+    const before = toWorld(cam, size, pointer.x, pointer.y);
+    for (const z of [0.05, 1, 3.9]) {
+      const next = zoomAt(cam, size, pointer.x, pointer.y, z);
+      const after = toWorld(next, size, pointer.x, pointer.y);
+      expect(Math.abs(after.x - before.x)).toBeLessThan(1e-6);
+      expect(Math.abs(after.y - before.y)).toBeLessThan(1e-6);
+    }
+    expect(zoomAt(cam, size, 0, 0, 100).z).toBe(4);
+  });
+
+  it('pans by screen distance, independent of zoom', () => {
+    const moved = panBy(cam, 37, -12);
+    const a = toScreen(cam, size, 10, 10);
+    const b = toScreen(moved, size, 10, 10);
+    expect(b.x - a.x).toBeCloseTo(37, 9);
+    expect(b.y - a.y).toBeCloseTo(-12, 9);
+  });
+
+  it('keeps the centre on resize', () => {
+    const centre = toWorld(cam, size, size.width / 2, size.height / 2);
+    const small = { width: 640, height: 500 };
+    const after = toWorld(cam, small, small.width / 2, small.height / 2);
+    expect(after).toEqual(centre);
+  });
+
+  it('converts wheel units to pixels', () => {
+    expect(wheelPixels(3, 1, 800)).toBe(48);
+    expect(wheelPixels(1, 2, 800)).toBe(800);
+    expect(wheelPixels(-120, 0, 800)).toBe(-120);
+  });
+
+  it('fits everything with a margin, the origin when empty, and never magnifies a single node', () => {
+    expect(fitCamera(null, size)).toEqual({ cx: 0, cy: 0, z: 1 });
+    expect(fitCamera(boundsOf([{ x: 50, y: 50, w: 200, h: 60 }]), size).z).toBe(1);
+    const far = fitCamera(boundsOf([{ x: -5000, y: 0, w: 200, h: 60 }, { x: 5000, y: 300, w: 200, h: 60 }]), size);
+    const view = viewBounds(far, size);
+    expect(view.minX).toBeLessThanOrEqual(-5100);
+    expect(view.maxX).toBeGreaterThanOrEqual(5100);
+    expect(toScreen(far, size, -5100, 0).x).toBeCloseTo(80, 6);
+  });
+});
+
+describe('spatial grid', () => {
+  it('finds only intersecting items and keeps up with moves', () => {
+    const grid = new SpatialGrid([
+      { id: 'a', x: 0, y: 0, w: 100, h: 100 },
+      { id: 'b', x: 3000, y: 0, w: 100, h: 100 },
+    ]);
+    expect(grid.query({ minX: -60, minY: -60, maxX: 60, maxY: 60 }).map((r) => r.id)).toEqual(['a']);
+    grid.insert({ id: 'a', x: 3000, y: 200, w: 100, h: 100 });
+    expect(grid.query({ minX: -60, minY: -60, maxX: 60, maxY: 60 })).toEqual([]);
+    expect(grid.query({ minX: 2900, minY: -100, maxX: 3100, maxY: 300 }).map((r) => r.id).sort()).toEqual(['a', 'b']);
+    expect(grid.collides(rectBounds({ x: 3000, y: 0, w: 10, h: 10 }), 'b')).toBe(false);
+  });
+});
+
+describe('placement (PLACE-01..04, T10)', () => {
+  it('finds a free spot without touching anything already placed', () => {
+    const grid = new SpatialGrid();
+    const placed = [];
+    for (let i = 0; i < 300; i++) {
+      const s = nodeSize('text', 'x'.repeat(i % 90));
+      const p = { id: `n${i}`, ...findFreeSpot(grid, { x: 0, y: 0 }, s, `n${i}`), ...s };
+      for (const q of placed) expect(overlaps(rectBounds(p), rectBounds(q))).toBe(false);
+      grid.insert(p);
+      placed.push(p);
+    }
+  });
+
+  it('is deterministic and never moves existing placements', () => {
+    const notes = Array.from({ length: 60 }, (_, i) => note(`m${i}`, new Date(Date.UTC(2026, 0, 1) + i * 9 * 3600_000).toISOString(), '本文'.repeat(i % 40)));
+    const first = placeMissing([], { ...emptyInput, notes }, 'now');
+    const second = placeMissing([], { ...emptyInput, notes }, 'now');
+    expect(second).toEqual(first);
+    expect(first).toHaveLength(60);
+    for (const p of first) expect(Number.isFinite(p.x) && Number.isFinite(p.y)).toBe(true);
+
+    // A note arriving later (sync or phone) is placed around the others; nothing else changes.
+    const moved: Placement = { ...first[0], x: 9999, y: -9999, userMoved: true };
+    const existing = [moved, ...first.slice(1)];
+    const extra = note('late', '2026-03-01T00:00:00Z');
+    const added = placeMissing(existing, { ...emptyInput, notes: [...notes, extra] }, 'later');
+    expect(added.map((p) => p.targetId)).toEqual(['late']);
+    for (const p of existing) expect(overlaps(rectBounds(added[0]), rectBounds(p))).toBe(false);
+  });
+
+  it('places a connected note next to its partner', () => {
+    const a = note('a', '2026-01-01T00:00:00Z');
+    const b = note('b', '2027-06-01T00:00:00Z');
+    const relation = { sourceNoteId: 'a', targetNoteId: 'b', status: 'active' } as Relation;
+    const [pa, pb] = placeMissing([], { ...emptyInput, notes: [a, b], relations: [relation] }, 'now');
+    expect(Math.hypot(pa.x - pb.x, pa.y - pb.y)).toBeLessThan(500);
+  });
+
+  it('turns an old board into a place whose cards keep their arrangement and stay clear of notes', () => {
+    const workspace = { id: 'w', name: '板', deletedAt: null } as Workspace;
+    const cards = [
+      { id: 'c1', x: 0, y: 60, width: 240, height: 120 },
+      { id: 'c2', x: 400, y: 300, width: 240, height: 120 },
+    ] as WorkspaceNode[];
+    const notes = Array.from({ length: 30 }, (_, i) => note(`k${i}`, new Date(Date.UTC(2026, 0, 1) + i * 3600_000).toISOString()));
+    const added = placeMissing([], { ...emptyInput, notes, workspaces: [workspace], nodesByWorkspace: new Map([['w', cards]]) }, 'now');
+    const anchor = workspaceAnchor(added.find((p) => p.targetType === 'workspace')!);
+    const rects = cards.map((c) => workspaceNodeRect(anchor, c));
+    expect(rects[1].x - rects[0].x).toBe(400);
+    for (const p of added.filter((x) => x.targetType === 'memory')) for (const r of rects) expect(overlaps(rectBounds(p), rectBounds(r))).toBe(false);
+  });
+});

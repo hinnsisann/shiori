@@ -133,5 +133,3 @@ export function useMediaQuery(query: string): boolean {
 }
 
 /** Opens the PC composer; the shelf toolbar is its single entry point (UI_UX 03). */
-export const ComposeContext = createContext<() => void>(() => {});
-export const useCompose = () => useContext(ComposeContext);

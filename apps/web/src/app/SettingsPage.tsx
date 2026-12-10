@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { formatBytes, formatDate, noteTitle } from '@shiori/core';
-import type { LayoutMode, RecallMode, Theme } from '@shiori/core';
+import type { LayoutMode, RecallMode } from '@shiori/core';
 import { describeStorageError, draftEntity, exportBackup, importBackup } from '@shiori/storage';
 import type { Category } from '@shiori/core';
 import { useAllNotes, useAttachments, useCategories, useNotify, useRepo, useSettings } from './context';
-import { addDemoData, removeDemoData } from './demo';
+import { addDemoData, inDemoSpace, removeDemoData, switchSpace } from './demo';
 import { downloadBlob, stamp } from './files';
+import { AiSection } from '../ai/AiSection';
+import { OceanContext } from '../ocean/actions';
 import { SyncPanel } from './SyncPanel';
 import { requestPersistence } from './useDraft';
 
@@ -120,19 +122,10 @@ function DisplaySection() {
           </select>
         </label>
         <label className="field">
-          <span className="field-label">配色</span>
-          <select value={settings.theme} onChange={(e) => void repo.updateSettings({ theme: e.target.value as Theme })}>
-            <option value="yohaku">余白</option>
-            <option value="wakaba">若葉</option>
-            <option value="tomoshibi">灯</option>
-            <option value="shiori">栞</option>
-          </select>
-        </label>
-        <label className="field">
           <span className="field-label">再発見の出し方</span>
           <select value={settings.recallMode} onChange={(e) => void repo.updateSettings({ recallMode: e.target.value as RecallMode })}>
-            <option value="quiet">A：静かな再発見（控えめに強調）</option>
-            <option value="gentle">B：緩やかな働きかけ（強調と短いプレビュー）</option>
+            <option value="quiet">A：その場で細い輪郭、画面外なら小さな入口</option>
+            <option value="gentle">B：抜粋を添えた入口</option>
           </select>
         </label>
         <label className="field">
@@ -234,6 +227,21 @@ function TrashSection() {
   );
 }
 
+function ConflictLink({ id }: { id: string }) {
+  const ocean = useContext(OceanContext);
+  const notes = useAllNotes();
+  const note = notes?.find((n) => n.id === id);
+  const title = note ? noteTitle(note) : 'メモ';
+  // On the PC the note opens where it lies in the world; on the phone, as a page.
+  return ocean ? (
+    <button type="button" className="link" onClick={() => ocean.jumpTo(`memory:${id}`)}>
+      {title}を開いて確認
+    </button>
+  ) : (
+    <Link to={`/note/${id}`}>{title}を開いて確認</Link>
+  );
+}
+
 function ConflictSection() {
   const repo = useRepo();
   const conflicts = useLiveQuery(() => repo.db.conflicts.filter((c) => !c.resolved && c.entityType === 'note').toArray(), [repo]);
@@ -245,7 +253,7 @@ function ConflictSection() {
       <ul className="plain">
         {[...new Set(conflicts.map((c) => c.entityId))].map((id) => (
           <li key={id}>
-            <Link to={`/note/${id}`}>メモを開いて確認</Link>
+            <ConflictLink id={id} />
           </li>
         ))}
       </ul>
@@ -259,15 +267,27 @@ function DemoSection() {
   const count = useLiveQuery(() => repo.db.notes.filter((n) => n.demo).count(), [repo]);
   return (
     <section className="panel">
-      <h2>デモデータ</h2>
-      <p className="muted small">発表・動作確認用の匿名サンプルです。すべて「デモ」と表示され、まとめて削除できます。</p>
+      <h2>デモ空間</h2>
+      <p className="muted small">発表・動作確認用の匿名サンプルは、あなたの記憶とは別のデータベースに置かれます。サンプルはすべて「デモ」と表示され、実在の研究や記録ではありません。</p>
       <div className="row">
-        <button type="button" onClick={() => void addDemoData(repo).then((n) => notify(`デモのメモを${n}件追加しました`))}>
-          デモデータを追加
-        </button>
+        {inDemoSpace() ? (
+          <>
+            <strong className="small">いまデモ空間を表示しています。</strong>
+            <button type="button" className="primary" onClick={() => switchSpace(false)}>
+              自分の記憶に戻る
+            </button>
+            <button type="button" onClick={() => void addDemoData(repo).then((n) => notify(`デモのメモを${n}件追加しました`))}>
+              サンプルを追加
+            </button>
+          </>
+        ) : (
+          <button type="button" onClick={() => switchSpace(true)}>
+            デモ空間を開く
+          </button>
+        )}
         {!!count && (
           <button type="button" className="danger" onClick={() => window.confirm(`デモデータ${count}件を完全に削除しますか？`) && void removeDemoData(repo).then((n) => notify(`デモデータ${n}件を削除しました`))}>
-            デモデータを削除（{count}件）
+            {inDemoSpace() ? 'サンプルを削除' : 'この空間のデモデータを削除'}（{count}件）
           </button>
         )}
       </div>
@@ -286,6 +306,7 @@ export function SettingsPage({ compact = false }: { compact?: boolean }) {
     <div className="settings">
       <h1>設定・同期</h1>
       <SyncPanel initialOffer={offer} />
+      {!compact && <AiSection />}
       <BackupSection />
       <DisplaySection />
       <StorageSection />
@@ -295,7 +316,7 @@ export function SettingsPage({ compact = false }: { compact?: boolean }) {
       {!compact && <DemoSection />}
       <section className="panel">
         <h2>このバージョンについて</h2>
-        <p className="small">ShiOri V1。AIによる分析・接続候補・要約は未実装です。表示される接続はすべて手動またはデモです。テレメトリーは送信しません。</p>
+        <p className="small">ShiOri 2.0（Thought Ocean）。AIはこのPCのローカルモデルだけを使い、結果は根拠付きの候補として保存され、承認したものだけがつながりになります。実線は手動または承認済み、点線は未判断のAI候補です。テレメトリーは送信しません。</p>
       </section>
     </div>
   );

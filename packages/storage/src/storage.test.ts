@@ -155,3 +155,136 @@ describe('backup', () => {
     expect(await repo.db.notes.count()).toBe(1);
   });
 });
+
+describe('migration to version 2 (T01)', () => {
+  it('opens a version 1 database without touching any existing row and adds the new tables', async () => {
+    const Dexie = (await import('dexie')).default;
+    const name = `legacy-${Math.random()}`;
+    // The exact V1 schema, as shipped before Thought Ocean.
+    const v1 = new Dexie(name);
+    v1.version(1).stores({
+      notes: 'id, createdAt, updatedAt, deletedAt',
+      attachments: 'id, noteId, sha256',
+      categories: 'id',
+      workspaces: 'id, lastOpenedAt',
+      nodes: 'id, workspaceId, refId',
+      edges: 'id, workspaceId, sourceNodeId, targetNodeId, relationId',
+      relations: 'id, sourceNoteId, targetNoteId',
+      feedback: 'id, relationId',
+      concepts: 'id, updatedAt',
+      bookmarks: 'id, targetId',
+      changes: 'opId, rev, entityId, originDeviceId, [originDeviceId+sequence]',
+      tombstones: 'id',
+      conflicts: 'id, entityId, resolved',
+      blobs: 'hash',
+      blobChunks: '[hash+index], hash',
+      recallEvents: 'id, noteId, at',
+      drafts: 'id',
+      devices: 'id',
+      syncState: 'peerId',
+      layout: 'noteId',
+      meta: 'key',
+    });
+    await v1.open();
+    const note = { id: 'n1', body: '旧版の原文', createdAt: '2025-01-01T00:00:00Z', rev: 'r1', lamport: 1 };
+    const relation = { id: 'rel', sourceNoteId: 'n1', targetNoteId: 'n2', type: 'related', status: 'active', origin: 'human' };
+    await v1.table('notes').put(note);
+    await v1.table('relations').put(relation);
+    await v1.table('drafts').put({ id: 'main', content: '書きかけ', files: [], updatedAt: 'x' });
+    v1.close();
+
+    const repo = await Repo.open(name);
+    expect(repo.db.verno).toBe(2);
+    expect(await repo.db.notes.get('n1')).toEqual(note);
+    expect(await repo.db.relations.get('rel')).toEqual(relation);
+    expect((await repo.db.drafts.get('main'))!.content).toBe('書きかけ');
+    expect(await repo.db.placements.count()).toBe(0);
+    repo.db.close();
+
+    // Opening again is a no-op: nothing duplicated, nothing lost.
+    const again = await Repo.open(name);
+    expect(await again.db.notes.count()).toBe(1);
+  });
+});
+
+describe('placements in backups', () => {
+  it('restores missing positions but never overwrites positions on this device', async () => {
+    const a = await openRepo();
+    const note = await a.createNote({ body: '位置' });
+    const placement = { id: `memory:${note.id}`, targetType: 'memory' as const, targetId: note.id, x: 10, y: 20, w: 200, h: 52, variant: 'text' as const, userMoved: true, updatedAt: 'x' };
+    await a.db.placements.put(placement);
+    const zip = await exportBackup(a);
+
+    const b = await openRepo();
+    expect((await importBackup(b, zip)).placementsAdded).toBe(1);
+    expect(await b.db.placements.get(placement.id)).toEqual(placement);
+
+    await b.db.placements.put({ ...placement, x: 999 });
+    expect((await importBackup(b, zip)).placementsAdded).toBe(0);
+    expect((await b.db.placements.get(placement.id))!.x).toBe(999);
+  });
+});
+
+describe('AI candidates (T20)', () => {
+  async function setup() {
+    const repo = await openRepo();
+    const a = await repo.createNote({ body: 'センサから状態を推定する' });
+    const b = await repo.createNote({ body: 'メモから思考の背景を推定する' });
+    const candidate = {
+      id: 'c1',
+      pairKey: 'k',
+      sourceId: a.id,
+      targetId: b.id,
+      type: 'analogy' as const,
+      reason: '推定の構造が同じ',
+      sharedStructure: null,
+      possibleUse: null,
+      limitations: [],
+      evidence: [{ noteId: a.id, revisionId: a.rev, start: 0, end: 4, quote: 'センサから' }],
+      validity: 0.8,
+      usefulness: 0.7,
+      novelty: 0.6,
+      confidence: 0.6,
+      exploratory: false,
+      sourceRevisionIds: [a.rev, b.rev],
+      modelId: 'test-model',
+      promptVersion: 'p',
+      status: 'candidate' as const,
+      rating: 0 as const,
+      relationId: null,
+      createdAt: 'x',
+      decidedAt: null,
+    };
+    await repo.db.candidates.put(candidate);
+    return { repo, a, b, candidate };
+  }
+
+  it('accepting creates one AI relation with evidence; undo removes only that relation', async () => {
+    const { repo, a, b } = await setup();
+    const relation = await repo.acceptCandidate('c1');
+    expect(relation).toMatchObject({ origin: 'ai', type: 'analogy', status: 'active', modelId: 'test-model' });
+    expect((await repo.db.notes.get(a.id))!.body).toBe('センサから状態を推定する');
+    await repo.reopenCandidate('c1');
+    expect((await repo.db.relations.get(relation.id))!.status).toBe('removed');
+    expect((await repo.db.candidates.get('c1'))!.status).toBe('candidate');
+    expect(await repo.db.notes.get(b.id)).toBeTruthy();
+  });
+
+  it('keeps an existing manual link instead of duplicating or replacing it', async () => {
+    const { repo, a, b } = await setup();
+    const manual = await repo.connect(a.id, b.id, '自分で結んだ');
+    const accepted = await repo.acceptCandidate('c1');
+    expect(accepted.id).toBe(manual.id);
+    expect(await repo.db.relations.count()).toBe(1);
+    await repo.reopenCandidate('c1');
+    expect((await repo.db.relations.get(manual.id))!.status).toBe('active');
+  });
+
+  it('refuses a candidate made from an older revision', async () => {
+    const { repo, a } = await setup();
+    await repo.updateNote(a.id, { body: '書き換えた' });
+    await expect(repo.acceptCandidate('c1')).rejects.toThrow('古く');
+    expect((await repo.db.candidates.get('c1'))!.status).toBe('stale');
+    expect(await repo.db.relations.count()).toBe(0);
+  });
+});

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { SearchIndex, compareNotes, packShelf, shelfColumns, yearAligned, isSafeUrl, makeSnippet, monthCounts, monthRange, noteSummary, noteTitle, safeFileName, selectRecall, splitUrls, timeX } from './index';
-import { buildConceptFiles } from './conceptExport';
+import { SearchIndex, compareNotes, isSafeUrl, makeSnippet, noteSummary, noteTitle, safeFileName, selectRecall, splitUrls } from './index';
+import { buildConceptFiles, withManifest } from './conceptExport';
 import type { Concept, Note, RecallEvent } from './types';
 
 let counter = 0;
@@ -93,17 +93,7 @@ describe('search', () => {
   });
 });
 
-describe('timeline', () => {
-  it('gives every month the same width and keeps empty months', () => {
-    const notes = [note('2025-01-10T00:00:00'), note('2025-04-20T00:00:00')];
-    const range = monthRange(notes, new Date('2025-05-15T00:00:00'));
-    expect(range.count).toBe(5);
-    expect(monthCounts(notes, range)).toEqual([1, 0, 0, 1, 0]);
-    const w = 100;
-    expect(timeX(range, w, new Date('2025-02-01T00:00:00'))).toBeCloseTo(100);
-    expect(timeX(range, w, new Date('2025-03-01T00:00:00'))).toBeCloseTo(200);
-  });
-
+describe('order', () => {
   it('orders by creation time then id, independent of edits', () => {
     const a = note('2025-01-01T00:00:00Z', 'a', { id: 'b' });
     const b = note('2025-01-01T00:00:00Z', 'b', { id: 'a' });
@@ -113,90 +103,101 @@ describe('timeline', () => {
     const edited = { ...a, body: 'changed', updatedAt: '2026-01-01T00:00:00Z' };
     expect([edited, b, c].sort(compareNotes).map((n) => n.id)).toEqual(sorted.map((n) => n.id));
   });
-
-  it('gives each month a column, empty ones included', () => {
-    const notes = [note('2025-01-03T00:00:00'), note('2025-01-20T00:00:00'), note('2025-03-02T00:00:00')].sort(compareNotes);
-    const columns = shelfColumns(notes, monthRange(notes, new Date('2025-04-01T00:00:00')), 1);
-    expect(columns.map((c) => c.notes.length)).toEqual([2, 0, 1, 0]);
-    expect(columns.map((c) => c.start)).toEqual([0, 1, 2, 3]);
-  });
-
-  it('groups long periods into whole calendar years', () => {
-    const notes = [note('2023-08-01T00:00:00'), note('2024-02-01T00:00:00'), note('2025-11-01T00:00:00')].sort(compareNotes);
-    const range = yearAligned(monthRange(notes, new Date('2025-12-01T00:00:00')));
-    expect(range).toEqual({ startYear: 2023, startMonth: 0, count: 36 });
-    const columns = shelfColumns(notes, range, 12);
-    expect(columns.map((c) => [c.date.getFullYear(), c.notes.length])).toEqual([[2023, 1], [2024, 1], [2025, 1]]);
-  });
-
-  it('packs books in order and never loses a note when a column overflows', () => {
-    const notes = Array.from({ length: 10 }, (_, i) => note(`2025-01-${String(i + 1).padStart(2, '0')}T00:00:00`, String(i)));
-    const fits = packShelf(notes, 4, 3);
-    expect(fits.rows.map((r) => r.length)).toEqual([4, 4, 2]);
-    expect(fits.hidden).toEqual([]);
-    const full = packShelf(notes, 3, 3);
-    expect(full.rows.flat().length + full.hidden.length).toBe(10);
-    expect(full.rows.flat().length).toBe(8);
-    expect(full.rows.flat().concat(full.hidden).map((n) => n.body)).toEqual(notes.map((n) => n.body));
-  });
 });
 
-describe('recall', () => {
+describe('recall (spec 10)', () => {
   const now = new Date('2026-06-01T00:00:00Z');
-  const settings = { recallCount: 2, recallIntervalDays: 7, excludedNoteIds: [] as string[] };
+  const settings = { recallCount: 3, recallIntervalDays: 7, excludedNoteIds: [] as string[] };
   const old = note('2024-01-01T00:00:00Z', 'old', { id: 'old' });
   const mid = note('2025-01-01T00:00:00Z', 'mid', { id: 'mid' });
   const fresh = note('2026-05-31T12:00:00Z', 'fresh', { id: 'fresh' });
+  const ids = (r: { picks: { noteId: string }[] }) => r.picks.map((p) => p.noteId);
 
-  it('prefers never-shown old notes and skips brand new ones', () => {
-    const picks = selectRecall([fresh, mid, old], [], [], settings, now);
-    expect(picks.map((p) => p.noteId)).toEqual(['old', 'mid']);
+  it('prefers long-unopened notes and skips brand new ones', () => {
+    expect(ids(selectRecall([fresh, mid, old], [], [], { ...settings, recallCount: 1 }, { now, counter: 0 }))).toEqual(['old']);
+    expect(ids(selectRecall([fresh, mid, old], [], [], settings, { now, counter: 0 })).sort()).toEqual(['mid', 'old']);
   });
 
-  it('does not re-show within the interval and honours exclusion', () => {
+  it('does not re-show within the interval, honours exclusion and the skip set', () => {
     const events: RecallEvent[] = [{ id: 'e', noteId: 'old', eventType: 'shown', at: '2026-05-30T00:00:00Z' }];
-    expect(selectRecall([mid, old], events, [], settings, now).map((p) => p.noteId)).toEqual(['mid']);
-    expect(selectRecall([mid, old], [], [], { ...settings, excludedNoteIds: ['old'] }, now).map((p) => p.noteId)).toEqual(['mid']);
+    expect(ids(selectRecall([mid, old], events, [], settings, { now, counter: 0 }))).toEqual(['mid']);
+    expect(ids(selectRecall([mid, old], [], [], { ...settings, excludedNoteIds: ['old'] }, { now, counter: 0 }))).toEqual(['mid']);
+    const excludedEvent: RecallEvent[] = [{ id: 'x', noteId: 'mid', eventType: 'excluded', at: '2026-01-01T00:00:00Z' }];
+    expect(ids(selectRecall([mid, old], excludedEvent, [], settings, { now, counter: 0 }))).toEqual(['old']);
+    expect(ids(selectRecall([mid, old], [], [], settings, { now, counter: 0, skip: new Set(['old']) }))).toEqual(['mid']);
   });
 
-  it('rotates through all candidates over sessions', () => {
-    const notes = Array.from({ length: 5 }, (_, i) => note(`202${i}-01-01T00:00:00Z`, String(i), { id: `x${i}` }));
+  it('puts a bookmark whose revisit date has come first', () => {
+    const bookmark = { id: 'b', targetType: 'note' as const, targetId: 'mid', revisitAt: '2026-05-01T00:00:00Z' } as never;
+    expect(selectRecall([mid, old], [], [bookmark], settings, { now, counter: 0 }).picks[0]).toMatchObject({ noteId: 'mid', reason: '栞の再会日になった記憶' });
+  });
+
+  it('uses relevance only when there is a current thought', () => {
+    const relevance = new Map([['mid', 1]]);
+    expect(selectRecall([mid, old], [], [], { ...settings, recallCount: 1 }, { now, counter: 0, relevance }).picks[0]).toMatchObject({ noteId: 'mid', reason: '今の思考に近い記憶' });
+  });
+
+  it('T13: the fairness slot reaches every note of a fixed set, and the counter persists', () => {
+    // A heavily favoured note (bookmarked, old) must not starve the others.
+    const notes = Array.from({ length: 100 }, (_, i) => note(new Date(Date.UTC(2025, 0, 1) + i * 86_400_000).toISOString(), String(i), { id: `f${String(i).padStart(3, '0')}` }));
     const events: RecallEvent[] = [];
     const seen = new Set<string>();
+    let counter = 0;
     let t = now.getTime();
-    for (let session = 0; session < 5; session++) {
-      for (const p of selectRecall(notes, events, [], settings, new Date(t))) {
+    // Every third offer is a fairness slot, so 100 notes are all reached within 300 offers.
+    for (let session = 0; session < 300 && seen.size < 100; session++) {
+      const result = selectRecall(notes, events, [], { ...settings, recallCount: 1 }, { now: new Date(t), counter });
+      expect(result.counter).toBe(counter + result.picks.length);
+      counter = result.counter;
+      for (const p of result.picks) {
         seen.add(p.noteId);
-        events.push({ id: `${session}${p.noteId}`, noteId: p.noteId, eventType: 'shown', at: new Date(t).toISOString() });
+        events.push({ id: `${session}`, noteId: p.noteId, eventType: 'shown', at: new Date(t).toISOString() });
       }
-      t += 8 * 86_400_000;
+      t += 86_400_000;
     }
-    expect(seen.size).toBe(5);
+    expect(seen.size).toBe(100);
   });
 
-  it('brings back bookmarks whose revisit date has passed', () => {
-    const bookmark = { id: 'b', targetType: 'note' as const, targetId: 'mid', revisitAt: '2026-05-01T00:00:00Z' } as never;
-    expect(selectRecall([mid, old], [], [bookmark], settings, now)[0]).toMatchObject({ noteId: 'mid' });
+  it('records shown and opened separately: opening is not counted as being shown', () => {
+    const events: RecallEvent[] = [{ id: 'o', noteId: 'old', eventType: 'opened', at: '2026-05-31T00:00:00Z' }];
+    expect(ids(selectRecall([mid, old], events, [], { ...settings, recallCount: 1 }, { now, counter: 0 }))).toEqual(['mid']);
   });
 });
 
-describe('concept export', () => {
-  it('marks empty sections instead of inventing content', () => {
-    const concept = { id: 'c', name: '構想', summary: '', sections: { purpose: '目的です' }, status: 'growing', parentConceptId: null } as unknown as Concept;
-    const files = buildConceptFiles({
-      concept,
-      notes: [note('2026-01-01T00:00:00Z', '原文')],
-      attachmentsByNote: new Map(),
-      relations: [],
-      workspace: null,
-      sources: [],
-      exportedAt: new Date('2026-12-10T00:00:00Z'),
-    });
-    expect(files.map((f) => f.name)).toContain('memory-context.json');
+describe('concept export (T24)', () => {
+  const concept = { id: 'c', rev: 'cr', name: '構想', summary: '', sections: { purpose: '目的です' }, status: 'growing', parentConceptId: null, sourceNoteIds: ['n1'] } as unknown as Concept;
+  const base = {
+    concept,
+    domain: 'software' as const,
+    notes: [note('2026-01-01T00:00:00Z', '原文の題\n本文の秘密', { id: 'n1' })],
+    fullTextNoteIds: new Set<string>(),
+    attachmentsByNote: new Map(),
+    relations: [],
+    workspace: null,
+    sources: [],
+    includeClaudeMd: false,
+    exportedAt: new Date('2026-12-10T00:00:00Z'),
+  };
+
+  it('marks missing parts instead of inventing content, and leaves original text out unless chosen', () => {
+    const files = buildConceptFiles(base);
+    expect(files.map((f) => f.name)).toEqual(['README.md', 'PROJECT_BRIEF.md', 'REQUIREMENTS.md', 'IDEAS.md', 'SOURCES.md', 'OPEN_QUESTIONS.md', 'NEXT_STEPS.md', 'AGENTS.md', 'memory-context.json']);
     const brief = files.find((f) => f.name === 'PROJECT_BRIEF.md')!.content;
     expect(brief).toContain('目的です');
-    expect(brief).toContain('（未記入）');
-    expect(files.find((f) => f.name === 'IDEAS.md')!.content).toContain('原文');
-    JSON.parse(files.find((f) => f.name === 'memory-context.json')!.content);
+    expect(brief).toContain('（未確定）');
+    expect(files.every((f) => !f.content.includes('本文の秘密'))).toBe(true);
+    expect(files.find((f) => f.name === 'NEXT_STEPS.md')!.content).toContain('具体的な最初の行動');
+    const chosen = buildConceptFiles({ ...base, fullTextNoteIds: new Set(['n1']) });
+    expect(chosen.find((f) => f.name === 'IDEAS.md')!.content).toContain('本文の秘密');
+  });
+
+  it('uses the file set of each domain and lists every file by hash', async () => {
+    expect(buildConceptFiles({ ...base, domain: 'research' }).map((f) => f.name)).toEqual(['RESEARCH_PLAN.md', 'HYPOTHESES.md', 'METHODS.md', 'REFERENCES.md', 'NEXT_STEPS.md', 'memory-context.json']);
+    expect(buildConceptFiles({ ...base, domain: 'music' }).map((f) => f.name)).toEqual(['MUSIC_BRIEF.md', 'STRUCTURE.md', 'ASSETS.md', 'NEXT_STEPS.md', 'memory-context.json']);
+    const files = await withManifest(buildConceptFiles({ ...base, domain: 'other' }), concept, base.notes, base.exportedAt);
+    const manifest = JSON.parse(files.at(-1)!.content);
+    expect(manifest).toMatchObject({ schemaVersion: 1, conceptId: 'c', revisionId: 'cr', sourceNoteIds: ['n1'] });
+    expect(manifest.files.map((f: { name: string }) => f.name)).toEqual(['BRIEF.md', 'SOURCES.md', 'NEXT_STEPS.md', 'memory-context.json']);
+    expect(manifest.files[0].sha256).toMatch(/^[0-9a-f]{64}$/);
   });
 });

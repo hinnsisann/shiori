@@ -1,5 +1,10 @@
 import Dexie, { type Table } from 'dexie';
 import type {
+  AiCandidate,
+  AiJob,
+  NoteProfile,
+  NoteVector,
+  Placement,
   Attachment,
   Bookmark,
   Category,
@@ -77,6 +82,13 @@ export class ShioriDB extends Dexie {
   syncState!: Table<SyncState, string>;
   layout!: Table<LayoutPoint, string>;
   meta!: Table<MetaRecord, string>;
+  /** Device-local world positions (PLACE-01); never synced, included in backups. */
+  placements!: Table<Placement, string>;
+  /** Local AI results: regenerable, not synced (spec 16). Accepted ones become Relations. */
+  candidates!: Table<AiCandidate, string>;
+  profiles!: Table<NoteProfile, string>;
+  vectors!: Table<NoteVector, string>;
+  jobs!: Table<AiJob, string>;
 
   constructor(name: string) {
     super(name);
@@ -102,6 +114,14 @@ export class ShioriDB extends Dexie {
       syncState: 'peerId',
       layout: 'noteId',
       meta: 'key',
+    });
+    // Version 2 (Thought Ocean) only adds tables; no existing row is rewritten (MIGRATION.md).
+    this.version(2).stores({
+      placements: 'id, targetType, targetId',
+      candidates: 'id, pairKey, sourceId, targetId, status',
+      profiles: 'noteId',
+      vectors: 'id, noteId, [kind+modelId]',
+      jobs: 'id, &key, status, nextRunAt, noteId',
     });
   }
 }
