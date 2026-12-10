@@ -1,0 +1,113 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { describeStorageError } from '@shiori/storage';
+import type { DraftFile, Note } from '@shiori/core';
+import { useNotify, useRepo } from './context';
+
+const DRAFT_ID = 'main';
+
+export async function requestPersistence(): Promise<boolean> {
+  if (!navigator.storage?.persist) return false;
+  if (await navigator.storage.persisted()) return true;
+  return navigator.storage.persist();
+}
+
+/**
+ * NOTE-01 / MOB-03: the draft lives in IndexedDB while typing, so closing the
+ * tab or a crash does not lose it. Input is only cleared after a successful save.
+ */
+export function useDraft() {
+  const repo = useRepo();
+  const notify = useNotify();
+  const [content, setContent] = useState('');
+  const [files, setFiles] = useState<DraftFile[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const latest = useRef({ content, files });
+  latest.current = { content, files };
+
+  useEffect(() => {
+    void repo.db.drafts.get(DRAFT_ID).then((draft) => {
+      if (draft) {
+        setContent(draft.content);
+        setFiles(draft.files);
+      }
+      setLoaded(true);
+    });
+  }, [repo]);
+
+  const persist = useCallback(async () => {
+    const { content: text, files: list } = latest.current;
+    if (!text && !list.length) await repo.db.drafts.delete(DRAFT_ID);
+    else await repo.db.drafts.put({ id: DRAFT_ID, content: text, files: list, updatedAt: new Date().toISOString() });
+  }, [repo]);
+
+  useEffect(() => {
+    if (!loaded) return;
+    const timer = setTimeout(() => void persist().catch((e) => notify(describeStorageError(e), 'error')), 250);
+    return () => clearTimeout(timer);
+  }, [content, files, loaded, persist, notify]);
+
+  useEffect(() => {
+    const flush = () => {
+      if (document.visibilityState === 'hidden') void persist();
+    };
+    document.addEventListener('visibilitychange', flush);
+    window.addEventListener('pagehide', flush);
+    return () => {
+      document.removeEventListener('visibilitychange', flush);
+      window.removeEventListener('pagehide', flush);
+    };
+  }, [persist]);
+
+  const addFiles = useCallback(
+    async (list: Iterable<File>) => {
+      for (const file of list) {
+        try {
+          const stored = await repo.storeBlob(file, file.name);
+          setFiles((prev) => [...prev, stored]);
+        } catch (error) {
+          notify(describeStorageError(error), 'error');
+        }
+      }
+    },
+    [repo, notify],
+  );
+
+  const removeFile = useCallback(
+    (id: string) => {
+      const removed = latest.current.files.find((f) => f.id === id);
+      setFiles((prev) => prev.filter((f) => f.id !== id));
+      if (removed) {
+        latest.current = { ...latest.current, files: latest.current.files.filter((f) => f.id !== id) };
+        void persist().then(() => repo.dropUnusedBlobs([removed.sha256]));
+      }
+    },
+    [repo, persist],
+  );
+
+  const save = useCallback(async (): Promise<Note | null> => {
+    const { content: body, files: list } = latest.current;
+    if (!body.trim() && !list.length) {
+      notify('本文か添付を入れてください。', 'error');
+      return null;
+    }
+    setSaving(true);
+    try {
+      const note = await repo.createNote({ body, files: list });
+      latest.current = { content: '', files: [] };
+      await repo.db.drafts.delete(DRAFT_ID);
+      setContent('');
+      setFiles([]);
+      notify('保存しました');
+      void requestPersistence();
+      return note;
+    } catch (error) {
+      notify(describeStorageError(error), 'error');
+      return null;
+    } finally {
+      setSaving(false);
+    }
+  }, [repo, notify]);
+
+  return { content, setContent, files, addFiles, removeFile, save, saving, loaded };
+}

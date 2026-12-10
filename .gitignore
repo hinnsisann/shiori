@@ -1,0 +1,7 @@
+node_modules/
+dist/
+*.local
+.DS_Store
+# never commit personal data or backups
+shiori-backup-*.zip
+.claude/settings.local.json

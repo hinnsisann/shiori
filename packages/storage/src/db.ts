@@ -1,0 +1,120 @@
+import Dexie, { type Table } from 'dexie';
+import type {
+  Attachment,
+  Bookmark,
+  Category,
+  Change,
+  Concept,
+  Conflict,
+  Device,
+  Draft,
+  EntityType,
+  Feedback,
+  Note,
+  RecallEvent,
+  Relation,
+  Workspace,
+  WorkspaceEdge,
+  WorkspaceNode,
+} from '@shiori/core';
+
+export interface BlobRecord {
+  hash: string;
+  blob: Blob;
+  size: number;
+}
+
+/** Partially received attachment data; only promoted to `blobs` after the hash is verified. */
+export interface BlobChunk {
+  hash: string;
+  index: number;
+  data: Uint8Array;
+}
+
+export interface Tombstone {
+  id: string;
+  entityType: EntityType;
+  rev: string;
+  lamport: number;
+}
+
+export interface MetaRecord {
+  key: string;
+  value: unknown;
+}
+
+export interface LayoutPoint {
+  noteId: string;
+  x: number;
+  y: number;
+}
+
+export interface SyncState {
+  peerId: string;
+  acknowledged: Record<string, number>;
+  updatedAt: string;
+}
+
+export class ShioriDB extends Dexie {
+  notes!: Table<Note, string>;
+  attachments!: Table<Attachment, string>;
+  categories!: Table<Category, string>;
+  workspaces!: Table<Workspace, string>;
+  nodes!: Table<WorkspaceNode, string>;
+  edges!: Table<WorkspaceEdge, string>;
+  relations!: Table<Relation, string>;
+  feedback!: Table<Feedback, string>;
+  concepts!: Table<Concept, string>;
+  bookmarks!: Table<Bookmark, string>;
+  changes!: Table<Change, string>;
+  tombstones!: Table<Tombstone, string>;
+  conflicts!: Table<Conflict, string>;
+  blobs!: Table<BlobRecord, string>;
+  blobChunks!: Table<BlobChunk, [string, number]>;
+  recallEvents!: Table<RecallEvent, string>;
+  drafts!: Table<Draft, string>;
+  devices!: Table<Device, string>;
+  syncState!: Table<SyncState, string>;
+  layout!: Table<LayoutPoint, string>;
+  meta!: Table<MetaRecord, string>;
+
+  constructor(name: string) {
+    super(name);
+    this.version(1).stores({
+      notes: 'id, createdAt, updatedAt, deletedAt',
+      attachments: 'id, noteId, sha256',
+      categories: 'id',
+      workspaces: 'id, lastOpenedAt',
+      nodes: 'id, workspaceId, refId',
+      edges: 'id, workspaceId, sourceNodeId, targetNodeId, relationId',
+      relations: 'id, sourceNoteId, targetNoteId',
+      feedback: 'id, relationId',
+      concepts: 'id, updatedAt',
+      bookmarks: 'id, targetId',
+      changes: 'opId, rev, entityId, originDeviceId, [originDeviceId+sequence]',
+      tombstones: 'id',
+      conflicts: 'id, entityId, resolved',
+      blobs: 'hash',
+      blobChunks: '[hash+index], hash',
+      recallEvents: 'id, noteId, at',
+      drafts: 'id',
+      devices: 'id',
+      syncState: 'peerId',
+      layout: 'noteId',
+      meta: 'key',
+    });
+  }
+}
+
+export const TABLE_OF: Record<EntityType, keyof ShioriDB & string> = {
+  note: 'notes',
+  attachment: 'attachments',
+  category: 'categories',
+  workspace: 'workspaces',
+  node: 'nodes',
+  edge: 'edges',
+  relation: 'relations',
+  feedback: 'feedback',
+  concept: 'concepts',
+  bookmark: 'bookmarks',
+};

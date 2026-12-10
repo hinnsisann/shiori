@@ -1,0 +1,11 @@
+{
+  "name": "@shiori/storage",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@shiori/core": "*",
+    "dexie": "^4.4.7"
+  }
+}

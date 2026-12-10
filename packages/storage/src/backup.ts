@@ -1,0 +1,137 @@
+import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
+import { ENTITY_TYPES, SCHEMA_VERSION, sha256Hex } from '@shiori/core';
+import type { Change } from '@shiori/core';
+import { TABLE_OF } from './db';
+import { StorageError, type Repo } from './repo';
+
+/** Uncompressed size accepted on import; protects against zip bombs. */
+export const MAX_IMPORT_BYTES = 1024 * 1024 * 1024;
+const ENTRY = /^(manifest\.json|records\.json|attachments\/[0-9a-f]{64})$/;
+
+interface Manifest {
+  format: 'shiori-backup';
+  schemaVersion: number;
+  exportedAt: string;
+  deviceId: string;
+  counts: Record<string, number>;
+  recordsSha256: string;
+  attachments: { sha256: string; size: number }[];
+}
+
+/**
+ * The change log is the source of truth; `records` is a readable snapshot of
+ * the current state for people inspecting the file.
+ */
+export async function exportBackup(repo: Repo): Promise<Uint8Array> {
+  const db = repo.db;
+  const changes = await db.changes.toArray();
+  const records: Record<string, unknown[]> = {};
+  const counts: Record<string, number> = { changes: changes.length };
+  for (const type of ENTITY_TYPES) {
+    const rows = await db.table(TABLE_OF[type]).toArray();
+    records[TABLE_OF[type]] = rows;
+    counts[TABLE_OF[type]] = rows.length;
+  }
+  const recordsBytes = strToU8(JSON.stringify({ changes, records }));
+  const hashes = new Set<string>();
+  for (const c of changes) {
+    if (c.entityType === 'attachment' && c.record && 'sha256' in c.record) hashes.add(c.record.sha256);
+  }
+  const files: Zippable = { 'records.json': recordsBytes };
+  const attachments: Manifest['attachments'] = [];
+  for (const hash of hashes) {
+    const blob = await repo.getBlob(hash);
+    if (!blob) continue; // purged attachment: the history mentions it but the data is gone on purpose
+    files[`attachments/${hash}`] = [new Uint8Array(await blob.arrayBuffer()), { level: 0 }];
+    attachments.push({ sha256: hash, size: blob.size });
+  }
+  const manifest: Manifest = {
+    format: 'shiori-backup',
+    schemaVersion: SCHEMA_VERSION,
+    exportedAt: new Date().toISOString(),
+    deviceId: repo.deviceId,
+    counts,
+    recordsSha256: await sha256Hex(recordsBytes),
+    attachments,
+  };
+  files['manifest.json'] = strToU8(JSON.stringify(manifest, null, 2));
+  return zipSync(files);
+}
+
+function isChange(value: unknown): value is Change {
+  const c = value as Change;
+  return (
+    typeof c === 'object' &&
+    c !== null &&
+    typeof c.opId === 'string' &&
+    ENTITY_TYPES.includes(c.entityType) &&
+    typeof c.entityId === 'string' &&
+    typeof c.rev === 'string' &&
+    Array.isArray(c.parents) &&
+    typeof c.lamport === 'number' &&
+    (c.operation === 'put' || c.operation === 'delete') &&
+    typeof c.originDeviceId === 'string' &&
+    typeof c.sequence === 'number' &&
+    (c.operation === 'delete' || (typeof c.record === 'object' && c.record !== null && c.record.id === c.entityId))
+  );
+}
+
+export interface ImportResult {
+  changes: number;
+  applied: number;
+  attachmentsAdded: number;
+}
+
+/** Merges a backup into the current data. Validation happens before anything is written. */
+export async function importBackup(repo: Repo, data: Uint8Array): Promise<ImportResult> {
+  let total = 0;
+  let entries: Record<string, Uint8Array>;
+  try {
+    entries = unzipSync(data, {
+      filter(file) {
+        if (!ENTRY.test(file.name)) throw new StorageError(`バックアップに想定外のファイルがあります: ${file.name}`);
+        total += file.originalSize;
+        if (total > MAX_IMPORT_BYTES) throw new StorageError('展開後のサイズが上限を超えるため読み込みを中止しました。');
+        return true;
+      },
+    });
+  } catch (error) {
+    if (error instanceof StorageError) throw error;
+    throw new StorageError('ZIPとして読み込めませんでした。ファイルが壊れている可能性があります。');
+  }
+  if (!entries['manifest.json'] || !entries['records.json']) throw new StorageError('ShiOriのバックアップではありません。');
+  const manifest = JSON.parse(strFromU8(entries['manifest.json'])) as Manifest;
+  if (manifest.format !== 'shiori-backup') throw new StorageError('ShiOriのバックアップではありません。');
+  if (manifest.schemaVersion > SCHEMA_VERSION) throw new StorageError('より新しい版のShiOriで作られたバックアップです。アプリを更新してください。');
+  if ((await sha256Hex(entries['records.json'])) !== manifest.recordsSha256) throw new StorageError('records.json のハッシュが一致しません。');
+
+  const parsed = JSON.parse(strFromU8(entries['records.json'])) as { changes: unknown[] };
+  if (!Array.isArray(parsed.changes) || !parsed.changes.every(isChange)) throw new StorageError('変更履歴の形式が正しくありません。');
+  const changes = parsed.changes as Change[];
+
+  const blobs = new Map<string, Uint8Array>();
+  for (const [name, bytes] of Object.entries(entries)) {
+    if (!name.startsWith('attachments/')) continue;
+    const hash = name.slice('attachments/'.length);
+    if ((await sha256Hex(bytes)) !== hash) throw new StorageError(`添付 ${hash.slice(0, 8)}… のハッシュが一致しません。`);
+    blobs.set(hash, bytes);
+  }
+
+  const known = new Set((await repo.db.attachments.toArray()).map((a) => a.sha256));
+  const mimeOf = new Map<string, string>();
+  for (const c of changes) {
+    if (c.entityType !== 'attachment' || c.operation !== 'put' || !c.record || !('sha256' in c.record)) continue;
+    mimeOf.set(c.record.sha256, c.record.mime);
+  }
+
+  let attachmentsAdded = 0;
+  for (const [hash, bytes] of blobs) {
+    if (known.has(hash) || (await repo.db.blobs.get(hash))) continue;
+    await repo.db.blobs.put({ hash, blob: new Blob([bytes as BlobPart], { type: mimeOf.get(hash) ?? '' }), size: bytes.byteLength });
+    attachmentsAdded++;
+  }
+
+  changes.sort((a, b) => (a.originDeviceId < b.originDeviceId ? -1 : a.originDeviceId > b.originDeviceId ? 1 : a.sequence - b.sequence));
+  const applied = await repo.applyRemote(changes);
+  return { changes: changes.length, applied, attachmentsAdded };
+}

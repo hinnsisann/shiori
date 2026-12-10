@@ -1,0 +1,16 @@
+{
+  "name": "ShiOri",
+  "short_name": "ShiOri",
+  "description": "思いつきを預け、再会し、つなぎ、構想へ育てる個人用の外部思考空間",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F0EEE8",
+  "theme_color": "#F0EEE8",
+  "lang": "ja",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "icon-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
