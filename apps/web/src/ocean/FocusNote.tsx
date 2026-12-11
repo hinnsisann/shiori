@@ -203,7 +203,12 @@ function Conflicts({ note }: { note: Note }) {
   );
 }
 
-function CandidateItem({ c, otherId }: { c: AiCandidate; otherId: string }) {
+/** 12.2: same topic or wording, as opposed to a shared structure, principle or problem. */
+const SURFACE_KINDS: ReadonlySet<string> = new Set(['similarity', 'context', 'unknown']);
+/** Candidates put off with 「後で」 in this session; they stay candidates and come back next launch. */
+const later = new Set<string>();
+
+function CandidateItem({ c, otherId, onLater }: { c: AiCandidate; otherId: string; onLater(): void }) {
   const repo = useRepo();
   const notify = useNotify();
   const { world, jumpTo, pushUndo } = useOcean();
@@ -228,7 +233,7 @@ function CandidateItem({ c, otherId }: { c: AiCandidate; otherId: string }) {
         {noteTitle(other, world.attachments.get(other.id))}
       </button>
       <span className="muted small">
-        {RELATION_LABELS[c.type]}
+        {SURFACE_KINDS.has(c.type) ? '内容の近さ' : '構造の近さ'}：{RELATION_LABELS[c.type]}
         {c.exploratory ? '・探索的な仮説' : ''}・AI候補（{c.modelId}）
       </span>
       <p className="small">{c.reason}</p>
@@ -255,6 +260,9 @@ function CandidateItem({ c, otherId }: { c: AiCandidate; otherId: string }) {
         <button type="button" onClick={() => void reject()}>
           不要
         </button>
+        <button type="button" className="link" onClick={() => (later.add(c.id), onLater())} title="今は決めずに、次に開いた時にまた見る">
+          後で
+        </button>
         <button type="button" className="link" onClick={() => setWhy(!why)} aria-expanded={why}>
           根拠
         </button>
@@ -271,12 +279,44 @@ function CandidateItem({ c, otherId }: { c: AiCandidate; otherId: string }) {
   );
 }
 
+/** 12.7: why these two belong together, in the user's words; empty is fine. */
+function ReasonField({ relationId, reason }: { relationId: string; reason: string }) {
+  const repo = useRepo();
+  const notify = useNotify();
+  const [editing, setEditing] = useState(false);
+  if (!editing)
+    return (
+      <span className="small">
+        {reason && <span className="muted">{reason}</span>}
+        <button type="button" className="link small" onClick={() => setEditing(true)}>
+          {reason ? '理由を直す' : '理由を書く'}
+        </button>
+      </span>
+    );
+  return (
+    <input
+      className="small"
+      defaultValue={reason}
+      aria-label="つながりの理由"
+      placeholder="なぜつながるか（任意）"
+      autoFocus
+      onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && e.currentTarget.blur()}
+      onBlur={(e) => {
+        setEditing(false);
+        void repo.setRelationReason(relationId, e.target.value.trim()).catch((err) => notify(describeStorageError(err), 'error'));
+      }}
+    />
+  );
+}
+
 function Links({ note }: { note: Note }) {
   const { world, jumpTo, disconnect } = useOcean();
   const settings = useSettings();
   const [exploring, setExploring] = useState(false);
+  const [, setDeferred] = useState(0);
+  const deferred = () => setDeferred((n) => n + 1);
   const relations = world.relations.filter((r) => r.sourceNoteId === note.id || r.targetNoteId === note.id);
-  const candidates = world.candidates.filter((c) => c.sourceId === note.id || c.targetId === note.id);
+  const candidates = world.candidates.filter((c) => (c.sourceId === note.id || c.targetId === note.id) && !later.has(c.id));
   const normal = candidates.filter((c) => !c.exploratory);
   const exploratory = candidates.filter((c) => c.exploratory);
   if (!relations.length && !candidates.length) return null;
@@ -297,8 +337,8 @@ function Links({ note }: { note: Note }) {
                   </button>
                   <span className="muted small">
                     {RELATION_LABELS[relationKind(r.type)]}・{r.origin === 'ai' ? `AI候補を承認（${r.modelId ?? '不明なモデル'}）` : r.origin === 'demo' ? 'デモ' : '手動'}
-                    {r.reason ? `・${r.reason}` : ''}
                   </span>
+                  <ReasonField relationId={r.id} reason={r.reason} />
                   <button type="button" className="link small" onClick={() => void disconnect(r.id)}>
                     解除
                   </button>
@@ -313,7 +353,7 @@ function Links({ note }: { note: Note }) {
           <h3>AIの接続候補</h3>
           <ul className="plain">
             {normal.slice(0, 3).map((c) => (
-              <CandidateItem key={c.id} c={c} otherId={c.sourceId === note.id ? c.targetId : c.sourceId} />
+              <CandidateItem key={c.id} c={c} otherId={c.sourceId === note.id ? c.targetId : c.sourceId} onLater={deferred} />
             ))}
           </ul>
           {normal.length > 3 && <p className="muted small">ほか{normal.length - 3}件は検索の「AI候補」から見られます。</p>}
@@ -327,7 +367,7 @@ function Links({ note }: { note: Note }) {
           {exploring && (
             <ul className="plain">
               {exploratory.map((c) => (
-                <CandidateItem key={c.id} c={c} otherId={c.sourceId === note.id ? c.targetId : c.sourceId} />
+                <CandidateItem key={c.id} c={c} otherId={c.sourceId === note.id ? c.targetId : c.sourceId} onLater={deferred} />
               ))}
             </ul>
           )}

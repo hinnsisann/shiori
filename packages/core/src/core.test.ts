@@ -181,7 +181,7 @@ describe('concept export (T24)', () => {
 
   it('marks missing parts instead of inventing content, and leaves original text out unless chosen', () => {
     const files = buildConceptFiles(base);
-    expect(files.map((f) => f.name)).toEqual(['README.md', 'PROJECT_BRIEF.md', 'REQUIREMENTS.md', 'IDEAS.md', 'SOURCES.md', 'OPEN_QUESTIONS.md', 'NEXT_STEPS.md', 'AGENTS.md', 'memory-context.json']);
+    expect(files.map((f) => f.name)).toEqual(['README.md', 'PROJECT_BRIEF.md', 'REQUIREMENTS.md', 'IDEAS.md', 'SOURCE_MEMORIES.md', 'OPEN_QUESTIONS.md', 'NEXT_STEPS.md', 'AGENTS.md', 'memory-context.json']);
     const brief = files.find((f) => f.name === 'PROJECT_BRIEF.md')!.content;
     expect(brief).toContain('目的です');
     expect(brief).toContain('（未確定）');
@@ -193,7 +193,7 @@ describe('concept export (T24)', () => {
 
   it('uses the file set of each domain and lists every file by hash', async () => {
     expect(buildConceptFiles({ ...base, domain: 'research' }).map((f) => f.name)).toEqual(['RESEARCH_PLAN.md', 'HYPOTHESES.md', 'METHODS.md', 'REFERENCES.md', 'NEXT_STEPS.md', 'memory-context.json']);
-    expect(buildConceptFiles({ ...base, domain: 'music' }).map((f) => f.name)).toEqual(['MUSIC_BRIEF.md', 'STRUCTURE.md', 'ASSETS.md', 'NEXT_STEPS.md', 'memory-context.json']);
+    expect(buildConceptFiles({ ...base, domain: 'music' }).map((f) => f.name)).toEqual(['CREATIVE_BRIEF.md', 'STRUCTURE.md', 'ASSETS.md', 'NEXT_STEPS.md', 'memory-context.json']);
     const files = await withManifest(buildConceptFiles({ ...base, domain: 'other' }), concept, base.notes, base.exportedAt);
     const manifest = JSON.parse(files.at(-1)!.content);
     expect(manifest).toMatchObject({ schemaVersion: 1, conceptId: 'c', revisionId: 'cr', sourceNoteIds: ['n1'] });

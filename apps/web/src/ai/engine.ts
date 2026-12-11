@@ -152,7 +152,8 @@ async function retrieve(repo: Repo, note: Note, notes: Note[], ai: AiSettings): 
   const lexical = new Map<string, number>();
   const mine = gramsOf(note);
   for (const n of others) lexical.set(n.id, jaccard(mine, gramsOf(n)));
-  const lists: string[][] = [top(lexical, 12)];
+  // Rev.2.1 19.4 initial sizes: full text 20, wording embedding 30, structure embedding 30, cross-field 10.
+  const lists: string[][] = [top(lexical, 20)];
 
   let structural: string[] = [];
   if (ai.embedModel) {
@@ -160,19 +161,19 @@ async function retrieve(repo: Repo, note: Note, notes: Note[], ai: AiSettings): 
     const own = vectors.filter((v) => v.noteId === note.id);
     const semanticScores = new Map<string, number>();
     for (const v of own) for (const [id, s] of bestMatch(v.values, vectors, note.id)) semanticScores.set(id, Math.max(s, semanticScores.get(id) ?? -Infinity));
-    lists.push(top(semanticScores, 20));
+    lists.push(top(semanticScores, 30));
     const structuralVectors = await repo.db.vectors.where('[kind+modelId]').equals(['structural', ai.embedModel]).toArray();
     const ownStructural = structuralVectors.find((v) => v.noteId === note.id);
     if (ownStructural) {
       const s = bestMatch(ownStructural.values, structuralVectors, note.id);
-      structural = top(s, 20);
+      structural = top(s, 30);
       lists.push(structural);
-      // Far apart in wording but alike in structure: the cross-field ideas worth a look (up to 5).
+      // Far apart in wording but alike in structure: the cross-field ideas worth a look (up to 10).
       lists.push(
         [...s.entries()]
           .filter(([id]) => (lexical.get(id) ?? 0) < 0.05)
           .sort((a, b) => b[1] - a[1])
-          .slice(0, 5)
+          .slice(0, 10)
           .map(([id]) => id),
       );
     }
@@ -203,7 +204,8 @@ async function retrieve(repo: Repo, note: Note, notes: Note[], ai: AiSettings): 
 // ---- the job runner ----------------------------------------------------------------
 
 const LEASE_MS = 3 * 60_000;
-// One judgement takes tens of seconds to minutes on a local 14B model, so only the best few pairs per note are judged.
+// 19.4 suggests 8–12 judgements per note. Measured on the development PC, one judgement by a local
+// 14B model takes 2–3 minutes, so the best 5 are judged; the rest of the ranked list is not sent.
 const JUDGE_LIMIT = 5;
 
 async function analyze(repo: Repo, adapter: OllamaAdapter, ai: AiSettings, note: Note, signal: AbortSignal) {
@@ -317,7 +319,10 @@ export function startAiRunner(repo: Repo, ai: AiSettings): () => void {
       const now = new Date().toISOString();
       const queued = await repo.db.jobs.where('status').equals('queued').toArray();
       setStatus({ queued: queued.length });
-      const job = queued.filter((j) => j.nextRunAt <= now).sort((a, b) => (a.nextRunAt < b.nextRunAt ? -1 : 1))[0];
+      // The newest note first: it is the one the user is thinking about now, not the backlog.
+      const due = queued.filter((j) => j.nextRunAt <= now);
+      const created = new Map((await repo.db.notes.bulkGet(due.map((j) => j.noteId))).flatMap((n) => (n ? [[n.id, n.createdAt] as const] : [])));
+      const job = due.sort((a, b) => ((created.get(a.noteId) ?? '') > (created.get(b.noteId) ?? '') ? -1 : 1))[0];
       if (!job) {
         setStatus({ state: 'idle', message: '' });
         timer = window.setTimeout(() => void loop(), 5000);

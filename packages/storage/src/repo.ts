@@ -437,6 +437,12 @@ export class Repo extends EventTarget {
   }
 
   /** Removes only the link; both notes stay as they are (SYN-H02). */
+  /** Rev.2.1 12.7: the user's own words for why two notes belong together. */
+  async setRelationReason(relationId: string, reason: string): Promise<void> {
+    const relation = await this.db.relations.get(relationId);
+    if (relation && relation.reason !== reason) await this.put('relation', { ...relation, reason });
+  }
+
   async disconnect(relationId: string): Promise<void> {
     const relation = await this.db.relations.get(relationId);
     if (relation && relation.status !== 'removed') await this.put('relation', { ...relation, status: 'removed' });

@@ -376,7 +376,9 @@ export const CONCEPT_SCHEMA = {
     name: { type: 'string' },
     summary: { type: 'string' },
     problem: { type: ['string', 'null'] },
+    rationale: { type: ['string', 'null'] },
     value: { type: ['string', 'null'] },
+    missing: { type: ['string', 'null'] },
     mechanism: { type: ['string', 'null'] },
     mvp: { type: ['string', 'null'] },
     nextAction: { type: ['string', 'null'] },
@@ -385,14 +387,15 @@ export const CONCEPT_SCHEMA = {
     unverified: { type: 'array', items: { type: 'string' } },
     evidence: { type: 'array', items: { type: 'object', properties: { noteId: { type: 'string' }, quote: { type: 'string' } }, required: ['noteId', 'quote'] } },
   },
-  required: ['name', 'summary', 'problem', 'value', 'mechanism', 'mvp', 'nextAction', 'grounded', 'speculative', 'unverified', 'evidence'],
+  required: ['name', 'summary', 'problem', 'rationale', 'value', 'missing', 'mechanism', 'mvp', 'nextAction', 'grounded', 'speculative', 'unverified', 'evidence'],
 } as const;
 
 export function conceptPrompt(notes: Pick<Note, 'id' | 'body'>[], links: string[]) {
   return {
     system: `You help the user grow an idea from their own notes. ${UNTRUSTED} Never state outside facts; anything not in the notes goes to "unverified".`,
     prompt:
-      'Propose one concept that grows out of these notes. name: short. summary: 1-3 sentences. nextAction: one concrete first step that starts with a verb and can be done today. ' +
+      'Propose one concept that grows out of these notes. name: short. summary: 1-3 sentences on what it would make possible. rationale: why these notes belong together. ' +
+        'missing: information that is still lacking to start. nextAction: one concrete first step that starts with a verb and can be done today. ' +
       'mvp: the smallest version worth trying. grounded: ideas that follow directly from the notes. speculative: your own new proposals. ' +
       'unverified: assumptions and questions nobody has checked. evidence: exact quotes with noteId for every grounded idea.\n\n' +
       notes.map((n, i) => describe(`NOTE ${i + 1}`, n)).join('\n\n') +
@@ -404,7 +407,7 @@ export function conceptPrompt(notes: Pick<Note, 'id' | 'body'>[], links: string[
 export interface ConceptDraft {
   name: string;
   summary: string;
-  sections: { problem?: string; value?: string; approach?: string; mvp?: string; nextActions?: string };
+  sections: { problem?: string; rationale?: string; value?: string; missingInfo?: string; approach?: string; mvp?: string; nextActions?: string };
   grounded: string[];
   speculative: string[];
   unverified: string[];
@@ -422,7 +425,9 @@ export function parseConcept(raw: unknown, notes: Pick<Note, 'id' | 'rev' | 'bod
     if (v) sections[key] = v;
   };
   set('problem', r.problem);
+  set('rationale', r.rationale);
   set('value', r.value);
+  set('missingInfo', r.missing);
   set('approach', r.mechanism);
   set('mvp', r.mvp);
   set('nextActions', r.nextAction);

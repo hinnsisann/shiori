@@ -161,6 +161,7 @@ export function FocusConcept({ concept, onClose }: { concept: Concept; onClose()
   const notify = useNotify();
   const { world, jumpTo } = useOcean();
   const [more, setMore] = useState(false);
+  const [starting, setStarting] = useState(false);
   const [adding, setAdding] = useState(false);
   const save = (patch: Partial<Concept>) => void repo.put('concept', { ...concept, ...patch });
   const setSection = (key: string, value: string) => (concept.sections[key as keyof Concept['sections']] ?? '') !== value && save({ sections: { ...concept.sections, [key]: value } });
@@ -194,11 +195,7 @@ export function FocusConcept({ concept, onClose }: { concept: Concept; onClose()
         </div>
       )}
       <input className="focus-title" key={`n${concept.rev}`} defaultValue={concept.name} aria-label="構想の名前" onBlur={(e) => e.target.value.trim() && e.target.value !== concept.name && save({ name: e.target.value.trim() })} />
-      <textarea className="focus-summary" key={`s${concept.rev}`} defaultValue={concept.summary} rows={3} aria-label="概要" placeholder="概要（1〜3文）" onBlur={(e) => e.target.value !== concept.summary && save({ summary: e.target.value })} />
-      <label className="field">
-        <span className="field-label">最初の一歩（動詞で始める）</span>
-        <textarea key={`a${concept.rev}`} defaultValue={concept.sections.nextActions ?? ''} rows={2} onBlur={(e) => setSection('nextActions', e.target.value)} />
-      </label>
+      <textarea className="focus-summary" key={`s${concept.rev}`} defaultValue={concept.summary} rows={3} aria-label="どのようなことを実現するのか" placeholder="どのようなことを実現するのか（1〜3文）" onBlur={(e) => e.target.value !== concept.summary && save({ summary: e.target.value })} />
 
       {ai && (
         <details className="focus-section">
@@ -223,7 +220,7 @@ export function FocusConcept({ concept, onClose }: { concept: Concept; onClose()
       )}
 
       <section className="focus-section">
-        <h3>出典の記憶</h3>
+        <h3>元となった思考</h3>
         <ul className="plain">
           {concept.sourceNoteIds.map((id) => {
             const n = world.notes.get(id);
@@ -258,6 +255,17 @@ export function FocusConcept({ concept, onClose }: { concept: Concept; onClose()
         )}
       </section>
 
+      <label className="field">
+        <span className="field-label">最初の一歩（動詞で始める）</span>
+        <textarea key={`a${concept.rev}`} defaultValue={concept.sections.nextActions ?? ''} rows={2} onBlur={(e) => setSection('nextActions', e.target.value)} />
+      </label>
+      {!proposal && !starting && (
+        <button type="button" className="primary" onClick={() => setStarting(true)}>
+          この構想を始める
+        </button>
+      )}
+      {!proposal && starting && <LaunchPad concept={concept} />}
+
       <button type="button" className="link" onClick={() => setMore(!more)} aria-expanded={more}>
         {more ? '詳しい項目を閉じる' : '詳しい項目を開く'}
       </button>
@@ -286,7 +294,6 @@ export function FocusConcept({ concept, onClose }: { concept: Concept; onClose()
           <History concept={concept} />
         </div>
       )}
-      {!proposal && <LaunchPad concept={concept} />}
     </div>
   );
 }
