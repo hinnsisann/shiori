@@ -4,7 +4,7 @@
 
 ## 現在地
 
-**Rev.2.3 Creative Crafting** を Phase 0〜7 まで実装し、ローカルにコミットした（未 push）。仕様 [CREATIVE_CRAFTING_REV_2_3.md](CREATIVE_CRAFTING_REV_2_3.md)、記録 [REV2.3_PHASES.md](REV2.3_PHASES.md)、試験 [CREATIVE_TEST_REPORT.md](CREATIVE_TEST_REPORT.md)（71 項目：PASS 66（多くは範囲つき）、NOT RUN 5）。公開版は Rev.2.2（d6f8af7）。
+**Rev.2.3 Creative Crafting** を Phase 0〜7 まで実装し、b1ae600 として push・GitHub Pages に公開した（公開版のバンドルがローカルのビルドと sha256 で一致）。仕様 [CREATIVE_CRAFTING_REV_2_3.md](CREATIVE_CRAFTING_REV_2_3.md)、記録 [REV2.3_PHASES.md](REV2.3_PHASES.md)、試験 [CREATIVE_TEST_REPORT.md](CREATIVE_TEST_REPORT.md)（71 項目：PASS 66（多くは範囲つき）、NOT RUN 5）。
 
 | Rev.2.3 | 状態 |
 | --- | --- |
@@ -17,7 +17,7 @@
 
 ## 未完了の MUST / 次の作業
 
-1. Rev.2.3 の push と公開（ユーザーの許可待ち）。
+1. 公開版の作業台をユーザーの環境（Windows）で確認してもらう。
 2. Rev.2.3 の未確認：実モデルの融合方向・「残して作り直す」・方向ごとの差の改善（このモデルでは差が小さい）、200% ズーム／キーボードのみ／IME、1 万件の性能、初心者評価。
 3. 創作ノードのプレビューが枠で切れる（大きさの算出に中身を含める）。
 4. 公開版での動作をユーザーの環境（Windows・iPhone）で確認してもらう。
