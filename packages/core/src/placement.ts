@@ -63,6 +63,19 @@ export function nodeSize(variant: NodeVariant, text: string): { w: number; h: nu
 }
 
 /**
+ * Rev.2.3 14.5: a creative seed is as tall as what it shows (preview, sources, actions), so
+ * forms differ in height; a Rev.2.2 concept keeps its old size.
+ */
+export function conceptNodeSize(c: Pick<Concept, 'name' | 'summary' | 'form' | 'blocks' | 'sourceNoteIds'>): { w: number; h: number } {
+  if (!c.form) return nodeSize('concept', `${c.name}\n${c.summary}`);
+  const w = 360;
+  const linesOf = (t: string, max: number) => Math.min(max, Math.max(1, Math.ceil((t.length * CHAR_WU) / (w - 16))));
+  const preview = (c.blocks ?? []).find((b) => b.text.trim());
+  const lines = 1 + linesOf(c.summary || ' ', 3) + (preview ? 1 + linesOf(preview.text, 2) : 0) + (c.sourceNoteIds.length ? 1 : 0) + 3;
+  return { w, h: META_WU + lines * LINE_WU };
+}
+
+/**
  * PLACE-04: the first free spot on a golden-angle spiral around `anchor`.
  * The start angle comes from the id, so the result is stable and nothing
  * already placed is pushed aside. Falls back to ever wider rings.

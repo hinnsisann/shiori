@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { GitBranch, PencilRuler, X } from 'lucide-react';
-import { BUILTIN_FORMS, CONCEPT_STATE_LABEL, DIRECTIONS, buildCreativeFiles, conceptReadiness, creativeFingerprint, formById, formatDate, noteTitle, uuid, verifyPackage, withCreativeManifest } from '@shiori/core';
+import { BUILTIN_FORMS, CONCEPT_STATE_LABEL, GENERATORS, DIRECTIONS, buildCreativeFiles, conceptReadiness, creativeFingerprint, formById, formatDate, noteTitle, uuid, verifyPackage, withCreativeManifest } from '@shiori/core';
 import type { Concept, CreativeBlock, CreativeFile, CreativeForm, Note, OpenQuestion } from '@shiori/core';
 import { NotePicker } from '../app/components';
-import { useNotify, useRepo } from '../app/context';
+import { useNotify, useRepo, useSettings } from '../app/context';
+import { aiBlocked, transformConcept } from '../ai/creative';
 import { useOcean } from './actions';
 import { History, PackageView } from './FocusConcept';
 
@@ -32,6 +33,8 @@ export function FocusCreative({ concept, startGo = false, onClose }: { concept: 
   const [files, setFiles] = useState<CreativeFile[] | null>(null);
   const [fullText, setFullText] = useState<Set<string>>(new Set(concept.creativeLaunch?.fullTextNoteIds ?? []));
   const [note, setNote] = useState('');
+  const [transforming, setTransforming] = useState(false);
+  const settings = useSettings();
 
   useEffect(() => {
     void repo.db.creativeEvents.put({ id: uuid(), noteId: null, kind: 'opened', key: concept.id, at: new Date().toISOString() });
@@ -283,6 +286,10 @@ export function FocusCreative({ concept, startGo = false, onClose }: { concept: 
       {!proposal && (
         <section className="focus-section">
           <h3>準備された資料</h3>
+          <p className="small muted">
+            作れるもの：{GENERATORS.filter((g) => g.available).map((g) => g.name).join('・')}。作れないもの：
+            {GENERATORS.filter((g) => !g.available).map((g) => `${g.name}（${g.reason}）`).join('・')}
+          </p>
           {concept.creativeLaunch ? (
             <p className="small">
               {formatDate(concept.creativeLaunch.preparedAt)}に作成（{concept.creativeLaunch.files.length}ファイル）。
@@ -352,6 +359,31 @@ export function FocusCreative({ concept, startGo = false, onClose }: { concept: 
           <button type="button" onClick={() => void branch()}>
             <GitBranch size={14} /> 分岐を作る
           </button>
+          <select
+            value=""
+            aria-label="AI で別の形式にする"
+            disabled={!!aiBlocked(settings.ai) || transforming}
+            title={aiBlocked(settings.ai) ?? undefined}
+            onChange={(e) => {
+              const target = e.target.value;
+              if (!target) return;
+              setTransforming(true);
+              notify('AI が別の形式に作り直しています（数分かかります）。元の構想は変わりません。');
+              transformConcept(repo, settings.ai, concept, target)
+                .then((made) => made && notify(`「${made.name}」を提案として置きました`))
+                .catch((err: unknown) => notify(err instanceof Error ? err.message : String(err), 'error'))
+                .finally(() => setTransforming(false));
+            }}
+          >
+            <option value="">{transforming ? 'AI が作り直し中…' : 'AI で別の形式にする…'}</option>
+            {forms
+              .filter((f) => f.id !== form.id && !f.archivedAt)
+              .map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+          </select>
           <select value="" aria-label="形式を変えて分岐" onChange={(e) => e.target.value && void branch(e.target.value)}>
             <option value="">形式を変えて分岐…</option>
             {forms

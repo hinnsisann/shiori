@@ -1,4 +1,5 @@
 import {
+  AUTO_RECIPE,
   BUILTIN_FORMS,
   BUILTIN_RECIPES,
   CREATIVE_PROMPT_VERSION,
@@ -36,7 +37,7 @@ function adapter(ai: AiSettings) {
 }
 
 export async function allRecipes(repo: Repo): Promise<CreativeRecipe[]> {
-  return [...BUILTIN_RECIPES, ...(await repo.db.creativeRecipes.toArray())];
+  return [AUTO_RECIPE, ...BUILTIN_RECIPES, ...(await repo.db.creativeRecipes.toArray())];
 }
 
 export async function allForms(repo: Repo): Promise<CreativeForm[]> {
@@ -54,7 +55,8 @@ export async function ingredientContent(repo: Repo, i: CreativeIngredient): Prom
   const n = await repo.db.notes.get(i.source.id ?? '');
   // A trashed note is never sent for new work (04.1).
   if (!n || n.deletedAt) return null;
-  return i.excerpt ? n.body.slice(i.excerpt.start, i.excerpt.end) : n.body;
+  // 04.3: an excerpt keeps the words it was taken as, even after the note is rewritten.
+  return i.excerpt ? i.excerpt.quote : n.body;
 }
 
 /** Freezes what a craft is made from; materials that no longer exist are left out and reported. */
@@ -196,7 +198,8 @@ export async function profileNote(repo: Repo, ai: AiSettings, note: Note): Promi
 
 /* ---------- discovery (08) ---------- */
 
-export const DISCOVERY_LIMITS = { perSession: 3, perDay: 10, unread: 12 };
+/** 11.6: at most three new proposals a day by default; unread ones above the limit hold the rest back. */
+export const DISCOVERY_LIMITS = { perSession: 3, perDay: 3, unread: 12 };
 const PACE_MS = { standard: 10 * 60_000, low: 60 * 60_000 };
 const FIRST_DELAY_MS = 90_000;
 
@@ -229,7 +232,8 @@ export async function discoverOnce(repo: Repo, settings: Settings, sessionCount:
   if (sessionCount >= DISCOVERY_LIMITS.perSession) return { kind: 'deferred', message: 'この起動中の探索の上限に達しました' };
   const today = new Date().toISOString().slice(0, 10);
   const explored = await repo.db.creativeEvents.where('kind').equals('explored').toArray();
-  if (explored.filter((e) => e.at.startsWith(today)).length >= DISCOVERY_LIMITS.perDay) return { kind: 'deferred', message: '今日の探索の上限に達しました' };
+  const discoveryRuns = (await repo.db.craftRuns.toArray()).filter((r) => r.trigger === 'discovery');
+  if (discoveryRuns.filter((r) => r.createdAt.startsWith(today) && r.proposals.length).length >= DISCOVERY_LIMITS.perDay) return { kind: 'deferred', message: '今日の新しい提案の上限に達しました' };
   if ((await unreadProposals(repo)).length >= DISCOVERY_LIMITS.unread) return { kind: 'deferred', message: '未読の提案が上限に達しているため、探索を保留しています' };
 
   const notes = (await repo.db.notes.toArray()).filter((n) => !n.deletedAt);
@@ -249,15 +253,23 @@ export async function discoverOnce(repo: Repo, settings: Settings, sessionCount:
   const byId = new Map(notes.map((n) => [n.id, n]));
   const sets = ingredientSets(seed.id, pools, (ids) => refused.has(setKey(ids.map((id) => byId.get(id)!).filter(Boolean))));
   await event(repo, { noteId: seed.id, kind: 'explored', key: null });
-  const chosen = sets[0];
-  if (!chosen) return { kind: 'nothing', message: '組み合わせられる材料が見つかりませんでした' };
-
-  const recipe = BUILTIN_RECIPES.find((r) => r.id === POOL_RECIPE[chosen.pool])!;
+  // 11.7: the same materials at the same revisions, recipe, form, direction, model and prompt are not tried twice.
   const at = new Date().toISOString();
-  const ingredients: CreativeIngredient[] = chosen.ids.map((id) => ({ id: uuid(), source: { kind: 'memory', id, revisionId: byId.get(id)!.rev }, roles: [], roleConfirmedByHuman: false, addedBy: 'ai', createdAt: at }));
-  const { snapshot } = await snapshotOf(repo, ingredients, recipe, null, '', []);
-  const direction: CreativeDirection = chosen.pool === 'distant' ? 'transformation' : chosen.pool === 'seed' ? 'deepening' : 'combination';
-  const run = newRun(null, snapshot, [direction], 'discovery', settings.ai.llmModel);
+  let run: CraftRun | null = null;
+  let chosen: (typeof sets)[number] | null = null;
+  for (const candidate of sets) {
+    const recipe = BUILTIN_RECIPES.find((r) => r.id === POOL_RECIPE[candidate.pool])!;
+    const ingredients: CreativeIngredient[] = candidate.ids.map((id) => ({ id: uuid(), source: { kind: 'memory', id, revisionId: byId.get(id)!.rev }, roles: [], roleConfirmedByHuman: false, addedBy: 'ai', createdAt: at }));
+    const { snapshot } = await snapshotOf(repo, ingredients, recipe, null, '', []);
+    const direction: CreativeDirection = candidate.pool === 'distant' ? 'transformation' : candidate.pool === 'seed' ? 'deepening' : 'combination';
+    const next = newRun(null, snapshot, [direction], 'discovery', settings.ai.llmModel);
+    const tried = discoveryRuns.some((r) => r.inputHash === next.inputHash && r.modelId === next.modelId && r.promptVersion === next.promptVersion && r.directions[0]?.direction === direction);
+    if (tried) continue;
+    run = next;
+    chosen = candidate;
+    break;
+  }
+  if (!run || !chosen) return { kind: 'nothing', message: '新しく試せる組み合わせが見つかりませんでした' };
   await repo.db.craftRuns.put(run);
   await runCraft(repo, settings.ai, run.id);
   const done = await repo.db.craftRuns.get(run.id);
@@ -267,7 +279,7 @@ export async function discoverOnce(repo: Repo, settings: Settings, sessionCount:
   for (let waited = 0; isBusy() && waited < 10 * 60_000; waited += 2000) await new Promise((r) => setTimeout(r, 2000));
   const concept = await adoptProposal(repo, run.id, proposal.id, 'candidate');
   for (const id of chosen.ids) await event(repo, { noteId: id, kind: 'used', key: run.id });
-  return { kind: 'proposed', message: `「${proposal.title}」を構想・実行準備に置きました`, conceptId: concept?.id };
+  return { kind: 'proposed', message: `「${proposal.title}」を構想・創作準備に置きました`, conceptId: concept?.id };
 }
 
 /**
@@ -353,4 +365,27 @@ export async function recoverRuns(repo: Repo) {
     const directions = r.directions.map((d) => (d.status === 'running' || d.status === 'queued' ? { ...d, status: 'failed' as const, error: '画面を閉じたか再読み込みしたため中断しました' } : d));
     await repo.db.craftRuns.put({ ...r, directions, status: runStatus(directions), completedAt: new Date().toISOString() });
   }
+}
+
+/**
+ * 15.4 / 19.1 transformForm: the concept as one material, its locked blocks kept, made again in
+ * another form. The result is a new unadopted concept derived from the original, which is untouched.
+ */
+export async function transformConcept(repo: Repo, ai: AiSettings, concept: Concept, formId: string): Promise<Concept | null> {
+  const forms = await allForms(repo);
+  const form = forms.find((f) => f.id === formId) ?? null;
+  const recipe = { ...BUILTIN_RECIPES.find((r) => r.id === 'free')!, transformation: '元の構想の核心を保ったまま、指定された形式で創作を始められる形に具体化する。未確定のことは無理に埋めない。' };
+  const ingredient: CreativeIngredient = { id: uuid(), source: { kind: 'concept', id: concept.id, revisionId: concept.rev }, roles: ['元の構想'], roleConfirmedByHuman: true, required: true, addedBy: 'human', createdAt: new Date().toISOString() };
+  const { snapshot } = await snapshotOf(repo, [ingredient], recipe, form, '', (concept.blocks ?? []).filter((b) => b.locked));
+  const run = newRun(concept.sourceWorkspaceId, snapshot, ['deepening'], 'branch', ai.llmModel);
+  await repo.db.craftRuns.put(run);
+  await runCraft(repo, ai, run.id);
+  const done = await repo.db.craftRuns.get(run.id);
+  const proposal = done?.proposals.find((p) => p.status === 'proposal');
+  if (!proposal) throw new Error(done?.directions[0]?.error ?? '形式を変えた案を作れませんでした');
+  const made = await adoptProposal(repo, run.id, proposal.id, 'candidate', concept.sourceWorkspaceId);
+  if (!made) return null;
+  const derived = { ...made, sourceNoteIds: [...concept.sourceNoteIds], parentConceptId: concept.id, creative: { ...made.creative!, forkedFromRevisionId: concept.rev } };
+  await repo.put('concept', derived);
+  return derived;
 }

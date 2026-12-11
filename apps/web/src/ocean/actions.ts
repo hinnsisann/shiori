@@ -20,7 +20,7 @@ export interface OceanActions {
   /** Opens the place to write inside a workshop (07.1). */
   writeIn(workspaceId: string): void;
   /** Rev.2.3: shows the bench of a workshop (placing it once) and puts these notes on it as materials. */
-  openBench(workspaceId: string, noteIds?: string[]): Promise<void>;
+  openBench(workspaceId: string, noteIds?: string[], show?: boolean): Promise<void>;
   /** Takes a concept back to a workshop to think it over (11). */
   rethink(conceptId: string): Promise<void>;
   /** Moves a workspace and its references to the trash (undoable); notes stay. */

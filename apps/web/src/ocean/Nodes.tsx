@@ -98,9 +98,16 @@ export const MemoryNode = memo(function MemoryNode({ item, note, files, flags }:
 });
 
 /** Rev.2.2 08.5: name, one line of what it is, where it stands, and GO only when it really is ready. */
-export function ConceptNode({ item, concept, readiness, flags, onGo }: { item: Item; concept: Concept; readiness: Readiness; flags: NodeFlags; onGo(): void }) {
+export interface CreativeActions {
+  /** Short titles of the notes the seed came from. */
+  sources: string[];
+  onAccept(): void;
+  onOther(): void;
+}
+
+export function ConceptNode({ item, concept, readiness, flags, onGo, creative }: { item: Item; concept: Concept; readiness: Readiness; flags: NodeFlags; onGo(): void; creative?: CreativeActions }) {
   const form = concept.form ? BUILTIN_FORMS.find((f) => f.id === concept.form) : undefined;
-  if (concept.form) return <CreativeNode item={item} concept={concept} readiness={readiness} flags={flags} onGo={onGo} formName={form?.name ?? '自分の形式'} />;
+  if (concept.form) return <CreativeNode item={item} concept={concept} readiness={readiness} flags={flags} onGo={onGo} formName={form?.name ?? '自分の形式'} creative={creative} />;
   const step = concept.sections.nextActions?.split('\n')[0];
   const proposal = readiness.state === 'proposal';
   return (
@@ -122,7 +129,7 @@ export function ConceptNode({ item, concept, readiness, flags, onGo }: { item: I
  * Rev.2.3 03.2: a creative seed in the harbor shows its own kind of preview — a character's core,
  * a story's opening, a manga's panels — as text, and says so; nothing that was not made is shown.
  */
-function CreativeNode({ item, concept, readiness, flags, onGo, formName }: { item: Item; concept: Concept; readiness: Readiness; flags: NodeFlags; onGo(): void; formName: string }) {
+function CreativeNode({ item, concept, readiness, flags, onGo, formName, creative }: { item: Item; concept: Concept; readiness: Readiness; flags: NodeFlags; onGo(): void; formName: string; creative?: CreativeActions }) {
   const form = BUILTIN_FORMS.find((f) => f.id === concept.form);
   const preview = (concept.blocks ?? []).find((b) => b.key === form?.previewKey && b.text.trim()) ?? (concept.blocks ?? []).find((b) => b.text.trim());
   const proposal = readiness.state === 'proposal';
@@ -139,7 +146,19 @@ function CreativeNode({ item, concept, readiness, flags, onGo, formName }: { ite
           {preview.text.split('\n')[0].slice(0, 80)}
         </div>
       )}
+      {!!creative?.sources.length && <div className="node-sources">使用した記憶：{creative.sources.slice(0, 3).join(' / ')}{creative.sources.length > 3 ? ` ほか${creative.sources.length - 3}件` : ''}</div>}
+      {proposal && concept.creative?.rationale && <div className="node-sources">{concept.creative.rationale.split(/(?<=。)/)[0].slice(0, 70)}</div>}
       {concept.firstAction && !proposal && <div className="node-step">最初の一歩：{concept.firstAction.text}</div>}
+      {proposal && creative && (
+        <div className="node-actions">
+          <button type="button" className="ui" onClick={creative.onOther}>
+            別の方向性
+          </button>
+          <button type="button" className="ui primary" onClick={creative.onAccept}>
+            この発想を育てる
+          </button>
+        </div>
+      )}
       {readiness.state === 'ready' && (
         <button type="button" className="go-button ui" onClick={onGo} title="準備した資料を確かめて始める">
           {form?.goLabel ?? '始める'}

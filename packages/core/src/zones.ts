@@ -1,6 +1,6 @@
 import type { Point } from './camera';
 import { SpatialGrid, rectBounds, type Rect } from './spatial';
-import { ZONE_HEAD, ZONE_PAD, extentOf, findFreeSpot, nodeSize, placementId, workspaceAnchor, workspaceNodeRect, type LayoutInput, type Placement } from './placement';
+import { ZONE_HEAD, ZONE_PAD, conceptNodeSize, extentOf, findFreeSpot, placementId, workspaceAnchor, workspaceNodeRect, type LayoutInput, type Placement } from './placement';
 
 /**
  * Rev.2.2: the free ocean holds two kinds of places with a border — workshops (one per
@@ -170,7 +170,7 @@ export function arrangeZones(existing: Placement[], input: LayoutInput, now: str
     const id = placementId('concept', concept.id);
     const old = placed.get(id);
     if (old && (!relocateConcepts || inZone(harbor, old))) continue;
-    const size = nodeSize('concept', `${concept.name}\n${concept.summary}`);
+    const size = conceptNodeSize(concept);
     const p = placeInHarbor(harbor, [...placed.values()], grid, size, id);
     if (p.harbor !== harbor) {
       harbor = { ...p.harbor, updatedAt: now };

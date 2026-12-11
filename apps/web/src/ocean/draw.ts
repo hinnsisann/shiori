@@ -31,8 +31,8 @@ const ZONE_DESCRIPTION = '#737373';
 const SURFACE = '#ffffff';
 
 export const isZone = (it: Item) => it.kind === 'harbor' || (it.kind === 'workspace' && it.variant === 'workshop');
-export const ZONE_ROLE = { workshop: '記憶を集め、つなげて、考えを深める場所', harbor: '構想を整え、開始資料を準備して、GO を出す場所' };
-export const HARBOR_TITLE = '構想・実行準備';
+export const ZONE_ROLE = { workshop: '記憶を材料に、組み合わせて、可能性を探す場所', harbor: 'あなたの記憶から生まれた可能性。' };
+export const HARBOR_TITLE = '構想・創作準備';
 
 /** Screen radius of a memory dot: isolated 3 px, up to 12 px by real connections (SYN-H03). */
 export function dotRadius(degree: number, lod: Lod): number {

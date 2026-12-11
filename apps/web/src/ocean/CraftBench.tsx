@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { BUILTIN_FORMS, BUILTIN_RECIPES, DIRECTIONS, QUICK_FORMS, QUICK_RECIPES, emptyCraft, formById, noteTitle, uuid } from '@shiori/core';
+import { AUTO_RECIPE, BUILTIN_FORMS, BUILTIN_RECIPES, DIRECTIONS, QUICK_FORMS, QUICK_RECIPES, emptyCraft, formById, noteTitle, uuid } from '@shiori/core';
 import type { CraftRun, CraftState, CreativeDirection, CreativeIngredient, CreativeProposal, Workspace } from '@shiori/core';
 import { useNotify, useRepo, useSettings } from '../app/context';
 import { aiBlocked, cancelCraft, newRun, runCraft, snapshotOf } from '../ai/creative';
@@ -45,12 +45,16 @@ export function CraftBench({ item, workspace }: { item: Item; workspace: Workspa
   const [shownRun, setShownRun] = useState<string | null>(null);
   const [open, setOpen] = useState<{ runId: string; proposalId: string } | null>(null);
   const [removed, setRemoved] = useState<{ ingredient: CreativeIngredient; index: number } | null>(null);
-  const recipes = [...BUILTIN_RECIPES, ...customRecipes.filter((r) => !r.archivedAt)];
+  // 12.6: one may think first; AI proposals can be kept out of sight.
+  const [hideAi, setHideAi] = useState(false);
+  const recipes = [AUTO_RECIPE, ...BUILTIN_RECIPES, ...customRecipes.filter((r) => !r.archivedAt)];
   const forms = [...BUILTIN_FORMS, ...customForms.filter((f) => !f.archivedAt)];
   const recipe = recipes.find((r) => r.id === craft.recipeId) ?? BUILTIN_RECIPES[0];
   const form = formById(forms, craft.formId);
   const blocked = aiBlocked(settings.ai);
   const humanOnly = (craft.modeOverride ?? settings.creativeMode) === 'human';
+  const needed = recipe.minimumIngredients ?? 1;
+  const short = craft.ingredients.length < needed;
   const run = runs.find((r) => r.id === shownRun) ?? runs.at(-1);
   const running = runs.some((r) => r.status === 'running' || r.status === 'queued');
 
@@ -118,14 +122,19 @@ export function CraftBench({ item, workspace }: { item: Item; workspace: Workspa
   };
 
   const shown = allIngredients ? craft.ingredients : craft.ingredients.slice(0, SHOWN_INGREDIENTS);
-  const proposals = (run?.proposals ?? []).filter((p) => !p.duplicateOf && p.status !== 'dismissed');
+  const proposals = (run?.proposals ?? []).filter((p) => !p.duplicateOf && p.status !== 'dismissed' && !(hideAi && p.origin === 'ai'));
   const portal = (node: React.ReactNode) => createPortal(node, document.body);
 
   return (
     <section className="bench ui" data-item={item.id} aria-label={`作業台 ${workspace.name}`} style={{ left: item.x - item.w / 2, top: item.y - item.h / 2, width: item.w, height: item.h }}>
       <header className="bench-head">
         <h3>作業台</h3>
-        <span className="muted small">{humanOnly ? '人間中心（AI は頼んだときだけ）' : blocked ? 'AI なし — 自分で組み合わせて書けます' : `AI：${settings.ai.llmModel}`}</span>
+        <span className="muted small">{blocked ? 'AI なし — 自分で組み合わせて書けます' : humanOnly ? `人間中心：AI（${settings.ai.llmModel}）は「組み合わせる」を押したときだけ` : `AI：${settings.ai.llmModel}`}</span>
+        <select className="bench-mode" aria-label="この作業場での AI の関わり方" value={craft.modeOverride ?? ''} onChange={(e) => void save({ modeOverride: (e.target.value || null) as CraftState['modeOverride'] })}>
+          <option value="">AI の関わり方：全体の設定どおり</option>
+          <option value="human">人間中心（頼んだときだけ）</option>
+          <option value="collaboration">共同創作</option>
+        </select>
       </header>
 
       <div className="bench-row">
@@ -136,6 +145,10 @@ export function CraftBench({ item, workspace }: { item: Item; workspace: Workspa
               <button type="button" className="link ingredient-name" onClick={() => i.source.kind === 'memory' && i.source.id && jumpTo(`memory:${i.source.id}`, { focus: false })} title="元の記憶へ">
                 {ingredientLabel(world, i).slice(0, 48)}
               </button>
+              <label className="check small" title="この材料を必ず使う（使えなかったときは理由が示されます）">
+                <input type="checkbox" checked={!!i.required} onChange={(e) => void save({ ingredients: craft.ingredients.map((x, k) => (k === index ? { ...x, required: e.target.checked } : x)) })} />
+                必ず
+              </label>
               <input className="ingredient-roles" aria-label="この材料の役割（自由に。読点で区切る）" placeholder="役割：自由に使う" defaultValue={i.roles.join('、')} key={`${i.id}${i.roles.join()}`} onBlur={(e) => e.target.value !== i.roles.join('、') && setRoles(index, e.target.value)} />
               <button type="button" className="icon-button small" aria-label="材料から外す（元の記憶は消えません）" onClick={() => remove(index)}>
                 ×
@@ -189,6 +202,7 @@ export function CraftBench({ item, workspace }: { item: Item; workspace: Workspa
           )}
         </div>
         <p className="bench-hint">{recipe.description}</p>
+        {short && craft.ingredients.length > 0 && <p className="bench-hint unmet">「{recipe.name}」には材料が{needed}件以上必要です。「＋ 材料を加える」の候補から関連する記憶を加えるか、拡張・反転・具体化など 1 件でできる方法を選べます。</p>}
       </div>
 
       <div className="bench-row">
@@ -222,7 +236,7 @@ export function CraftBench({ item, workspace }: { item: Item; workspace: Workspa
             <input type="checkbox" checked={directions.includes(d)} onChange={(e) => setDirections(e.target.checked ? [...directions, d] : directions.filter((x) => x !== d))} /> {name}
           </label>
         ))}
-        <button type="button" className="primary" disabled={!!blocked || !directions.length || !craft.ingredients.length || running} onClick={() => void combine()} title={blocked ?? undefined}>
+        <button type="button" className="primary" disabled={!!blocked || !directions.length || !craft.ingredients.length || short || running} onClick={() => void combine()} title={blocked ?? undefined}>
           組み合わせる
         </button>
         <button type="button" onClick={() => void writeOwn()}>
@@ -242,6 +256,11 @@ export function CraftBench({ item, workspace }: { item: Item; workspace: Workspa
                 </option>
               ))}
             </select>
+          )}
+          {run?.proposals.some((p) => p.origin === 'ai') && (
+            <button type="button" className="link small" onClick={() => setHideAi(!hideAi)} aria-pressed={hideAi}>
+              {hideAi ? 'AI の案を表示' : 'AI の案を隠す'}
+            </button>
           )}
           {run && (run.status === 'running' || run.status === 'queued') && (
             <button type="button" className="link small" onClick={() => void cancelCraft(repo, run.id)}>

@@ -4,6 +4,7 @@ import { Anchor, Ellipsis, Maximize, Minus, PencilRuler, Plus, Search, X } from 
 import {
   HARBOR_PLACEMENT,
   addIngredient,
+  conceptNodeSize,
   placeBench,
   uuid,
   MAX_ZOOM,
@@ -179,7 +180,7 @@ const HELP: [string, string][] = [
   ['クリック', '開く　Shift+クリックで複数選択、Shift+ドラッグで範囲選択'],
   ['＋／N', '新しい記憶（置き場所は ShiOri が決めます）　何もない所のダブルクリックならその場所に'],
   ['Ctrl+K', '探す'],
-  ['W／L', '作業場へ／構想・実行準備へ（右上のアイコンでも）'],
+  ['W／L', '作業場へ／構想・創作準備へ（右上のアイコンでも）'],
   ['記憶を作業場へドラッグ', '作業場に参照を置く（記憶は元の場所のまま）'],
   ['Home', '最後に記録した辺りへ　0 で全体　Esc で前の視点'],
   ['＋／−／矢印', '拡大・縮小・移動'],
@@ -746,7 +747,7 @@ export function Ocean() {
       }
       // Rev.2.2 08.3: every concept, from the AI or from the user, goes to the launch harbor.
       const w = live.current.world;
-      const size = nodeSize('concept', `${concept.name}\n${concept.summary}`);
+      const size = conceptNodeSize(concept);
       const harbor = w.placements.get(HARBOR_PLACEMENT);
       let p: Placement;
       if (harbor) {
@@ -755,7 +756,7 @@ export function Ocean() {
         if (r.harbor !== harbor) await repo.db.placements.put({ ...r.harbor, updatedAt: new Date().toISOString() });
         p = { id, targetType: 'concept', targetId: concept.id, variant: 'concept', ...size, ...r.spot, userMoved: false, updatedAt: new Date().toISOString() };
         await repo.db.placements.put(p);
-        if (r.outside) notify('構想・実行準備の場所の周りが空いていないため、そのすぐ外に置きました。', 'error');
+        if (r.outside) notify('構想・創作準備の場所の周りが空いていないため、そのすぐ外に置きました。', 'error');
       } else p = await place('concept', concept.id, 'concept', size, viewCenter());
       store.remember(live.current.focusId);
       store.animateTo({ cx: p.x, cy: p.y, z: Math.max(store.cam.z, 1) });
@@ -820,7 +821,7 @@ export function Ocean() {
         setComposer({ at: { x: zone.x, y: zone.y + ZONE_HEAD / 2 }, mode: 'explicit', workspaceId, autoFocus: true });
       },
       rethink: (id) => rethink(id).catch((e) => notify(describeStorageError(e), 'error')),
-      openBench: (id, ids) => openBench(id, ids).catch((e) => notify(describeStorageError(e), 'error')),
+      openBench: (id, ids, show) => openBench(id, ids, show).catch((e) => notify(describeStorageError(e), 'error')),
       growConcept: (ids, ai, workspaceId) => growConcept(ids, ai, workspaceId).catch((e) => notify(e instanceof Error ? e.message : String(e), 'error')),
     }),
     [world, jumpTo, connect, disconnect, startLink, deleteWorkspace, undo, thinkHere, addToWorkspace, rethink, fitZone, growConcept, notify, openBench],
@@ -1354,7 +1355,18 @@ export function Ocean() {
               setGoFor(concept.id);
               jumpTo(id, { highlight: false });
             };
-            return <ConceptNode key={id} item={it} concept={concept} readiness={conceptReadiness(concept, (n) => world.notes.has(n))} flags={flags(id)} onGo={onGo} />;
+            const creative = concept.form
+              ? {
+                  sources: concept.sourceNoteIds.flatMap((n) => {
+                    const note = world.notes.get(n);
+                    return note ? [noteTitle(note, world.attachments.get(n)).slice(0, 14)] : [];
+                  }),
+                  // Adopting changes only the state of this same concept, so it is never made twice.
+                  onAccept: () => void repo.put('concept', { ...concept, status: 'growing' }).then(() => repo.db.creativeEvents.put({ id: uuid(), noteId: null, kind: 'accepted', key: concept.id, at: new Date().toISOString() })),
+                  onOther: () => void rethink(concept.id),
+                }
+              : undefined;
+            return <ConceptNode key={id} item={it} concept={concept} readiness={conceptReadiness(concept, (n) => world.notes.has(n))} flags={flags(id)} onGo={onGo} creative={creative} />;
           }
           if (it.kind === 'bench') {
             const ws = world.workspaces.get(it.targetId);
@@ -1480,7 +1492,7 @@ export function Ocean() {
           <button type="button" className="icon-button" onClick={goWorkshops} data-tip="作業場（W）" aria-label="作業場">
             <PencilRuler size={18} />
           </button>
-          <button type="button" className="icon-button" onClick={goHarbor} data-tip="構想・実行準備（L）" aria-label="構想・実行準備">
+          <button type="button" className="icon-button" onClick={goHarbor} data-tip="構想・創作準備（L）" aria-label="構想・創作準備">
             <Anchor size={18} />
           </button>
           <button type="button" className="icon-button" onClick={() => fitAll(true)} data-tip="全体を見る（0）" aria-label="全体を見る">

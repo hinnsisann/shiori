@@ -1,7 +1,7 @@
 # ShiOri — Claude Code プロジェクト指示
 
 ## 最優先の参照先
-- **Rev.2.3 Creative Crafting（`docs/CREATIVE_CRAFTING_REV_2_3.md`）を最優先の追加改修仕様とする。** 優先順位はユーザーの最新の明示指示 > Rev.2.3 > Rev.2.2 > Rev.2.1 > 2.0 > V1。実行手順は `docs/IMPLEMENT_REV_2_3.md`、試験記録は `docs/CREATIVE_TEST_REPORT.md`。
+- **Rev.2.3 Creative Crafting を最優先の追加改修仕様とする。** 技術仕様 `docs/CREATIVE_CRAFTING_SPEC_2.3.md`（2026-12-12 受領）が先行パッケージ `docs/CREATIVE_CRAFTING_REV_2_3.md` より優先。 優先順位はユーザーの最新の明示指示 > Rev.2.3 > Rev.2.2 > Rev.2.1 > 2.0 > V1。実行手順は `docs/IMPLEMENT_REV_2_3.md`、試験記録は `docs/CREATIVE_TEST_REPORT.md`。
 - 作業開始時に `docs/SPEC.md` と優先改修仕様 `docs/SPEC_REV2.1.md`・`docs/SPEC_REV2.2.md`（2.2 が最優先）を読み、今回の対象Phaseと該当仕様ID・受け入れテストを確認する。仕様の正本は同ファイル（2.0 Thought Ocean。旧版は docs/history/）。MUST/DEFAULT/FUTUREを区別する。
 - ShiOriは外部記憶・思考空間。暗記アプリ、AIチャット、タスク管理に変質させない。実際に動くPC/iPhoneブラウザ版。PCのAI（実推論）は開発対象。AIなしでも全ての手動動線が使えること。
 

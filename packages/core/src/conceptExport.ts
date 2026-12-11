@@ -1,5 +1,5 @@
 import { strToU8, zipSync } from 'fflate';
-import { creativeFingerprint } from './creative';
+import { BUILTIN_FORMS, creativeFingerprint } from './creative';
 import { hash32 } from './placement';
 import { formatDate, noteTitle, sha256Hex } from './text';
 import { CONCEPT_SECTIONS } from './types';
@@ -100,6 +100,10 @@ function creativeReadiness(concept: Concept): Readiness {
   if (!concept.summary.trim()) unmet.push('核心（何を作るのか）');
   const action = concept.firstAction;
   if (!action?.text.trim()) unmet.push('最初の具体的な行動');
+  // 16.3: each form's own minimum, e.g. a story's starting point and the first scene to write.
+  const form = BUILTIN_FORMS.find((f) => f.id === concept.form);
+  const filled = (key: string) => (concept.blocks ?? []).some((b) => b.key === key && b.text.trim());
+  for (const any of form?.ready ?? []) if (!any.some(filled)) unmet.push(any.map((k) => form!.fields.find((x) => x.key === k)?.label ?? k).join('または'));
   const blocking = (concept.openQuestions ?? []).filter((q) => q.blocking && q.text.trim());
   if (blocking.length) return { state: 'needs-input', unmet: [...blocking.map((q) => `決める必要があること：${q.text}`), ...unmet] };
   if (unmet.length) return { state: 'developing', unmet };

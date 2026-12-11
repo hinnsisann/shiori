@@ -411,7 +411,9 @@ export function FocusNote({ note, itemId, onClose }: { note: Note; itemId?: stri
   const repo = useRepo();
   const notify = useNotify();
   const settings = useSettings();
-  const { world, connect, startLink, thinkHere, addToWorkspace, growConcept } = useOcean();
+  const { world, connect, startLink, thinkHere, addToWorkspace, growConcept, openBench } = useOcean();
+  // 04.2: the workshop in use is the last one visited; without one, a new workshop is started.
+  const current = settings.lastWorkspaceId ? world.workspaces.get(settings.lastWorkspaceId) : undefined;
   const editor = useNoteEditor(note);
   const [menu, setMenu] = useState(false);
   const [extra, setExtra] = useState<Extra>(null);
@@ -484,6 +486,19 @@ export function FocusNote({ note, itemId, onClose }: { note: Note; itemId?: stri
                 )}
                 <button type="button" role="menuitem" onClick={() => (setMenu(false), setExtra('around'))}>
                   同じ頃の記憶
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() =>
+                    run(() =>
+                      current
+                        ? openBench(current.id, [note.id], false).then(() => notify(`作業場「${current.name}」の作業台に材料として加えました（W で作業場へ移動できます）`))
+                        : thinkHere([note.id]),
+                    )
+                  }
+                >
+                  この思考を材料にする{current ? `（${current.name}）` : ''}
                 </button>
                 <button type="button" role="menuitem" onClick={() => run(() => thinkHere([note.id]))}>
                   ここから考える（新しい作業場）
@@ -626,6 +641,41 @@ export function FocusNote({ note, itemId, onClose }: { note: Note; itemId?: stri
       {extra === 'history' && <History note={note} onClose={() => setExtra(null)} />}
       {extra === 'around' && <AroundThen note={note} />}
       <Links note={note} />
+      <CreativeUses note={note} />
     </div>
+  );
+}
+
+/**
+ * Rev.2.3 04.4 / 21.4: what came of this note in creation, shown only when something did, and
+ * which kind of use it was — an AI using a note is not the same as the person recalling it.
+ */
+function CreativeUses({ note }: { note: Note }) {
+  const repo = useRepo();
+  const { world, jumpTo } = useOcean();
+  const events = useLiveQuery(() => repo.db.creativeEvents.where('noteId').equals(note.id).toArray(), [repo, note.id]) ?? [];
+  const concepts = [...world.concepts.values()].filter((c) => c.form && c.sourceNoteIds.includes(note.id));
+  if (!concepts.length && !events.length) return null;
+  const count = (kind: string) => events.filter((e) => e.kind === kind).length;
+  return (
+    <section className="focus-section">
+      <h3>この記憶から生まれた創作</h3>
+      <ul className="plain small">
+        {concepts.map((c) => (
+          <li key={c.id}>
+            <button type="button" className="link" onClick={() => jumpTo(`concept:${c.id}`)}>
+              {c.name}
+            </button>
+            <span className="muted">
+              {' '}
+              {c.status === 'candidate' ? 'AI からの提案（未採用）' : c.status === 'started' ? '開始済み' : '育成中'}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="muted small">
+        材料として使われた {count('used')} 回・AI の探索の起点 {count('explored')} 回。これは創作での使われ方で、あなたが思い出した記録とは別です。
+      </p>
+    </section>
   );
 }

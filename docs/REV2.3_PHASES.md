@@ -47,3 +47,21 @@
 - 自発探索は 1 seed あたり 1 セット・1 方向（DECISIONS 参照）。
 - 作業場ごとの介入モードの上書き（`modeOverride`）はデータのみで、切り替える画面はない。
 - 外部 API（有料）の費用予約・予算は未実装（ローカルモデルのみ対応、外部送信なし）。
+
+---
+
+# 技術仕様 CREATIVE_CRAFTING_SPEC_2.3 への対応（2026-12-12）
+
+仕様: [CREATIVE_CRAFTING_SPEC_2.3.md](CREATIVE_CRAFTING_SPEC_2.3.md)。判断は DECISIONS.md の同日の節、試験は CREATIVE_TEST_REPORT.md の先頭。
+
+| Phase | 実装・変更 | 主な変更ファイル | 確認 |
+| --- | --- | --- | --- |
+| 0 既存実装の保護 | 先行パッケージの実装との差分を洗い出し。DB は版 3 のまま（新しい表なし）、既存の作業台・構想と互換 | — | 自動試験・既存 DB で再読み込み |
+| 1 レシピと形式 | 「AI に任せる」、材料数の下限、13 形式の項目と成果物名を 17 章に、形式別 Ready（16.3）、開始ボタンの文言（16.4）、生成器の一覧（18.2） | packages/core/src/creative.ts, conceptExport.ts | creative.test（形式別 Ready・全形式のファイル構成・JSON） |
+| 2 Thought Craft UI | 「この思考を材料にする」、必須材料、材料不足の案内、作業場ごとの AI の関わり方、AI の案を隠す | CraftBench.tsx, FocusNote.tsx, actions.ts, Ocean.tsx | 実クリックで材料化・開閉・入力 |
+| 3 実 AI クラフト | 必須材料と unused、レシピの強制、自由探索で形式を方向ごとに選ばせる、抜粋は当時の文字 | creative.ts（core・web） | 実 AI：小説「零時を越えて」 |
+| 4 自発探索 | 1 日 3 件、起点の公平化、同条件の再生成防止 | apps/web/src/ai/creative.ts, core nextSeed | 自動試験（前回の実 AI 探索の結果を継承） |
+| 5 Harbor | 「構想・創作準備」、提案に使用した記憶・理由・別の方向性・育てる、部分採用、別の方向で作り直す、内容に応じた高さ | Nodes.tsx, CraftPanels.tsx, placement.ts, draw.ts | 実 AI の案から部分採用 → 育てる |
+| 6 具体化と開始 | JSON 出力（character.json／concept.json／PANELS.json）、LYRICS.txt、AI 形式変換（小説 → ゲーム）、記憶からの創作の入口と活用履歴 | FocusCreative.tsx, FocusNote.tsx, creative.ts | 実 AI 形式変換、資料 10 ファイル |
+| 7 メディア生成器 | **未実装**。MIDI・SVG・画像・音声は「作れないもの」として理由つきで表示し、代わりに文章と JSON を出す | — | — |
+| 8 統合試験 | 自動 110 件、内蔵ブラウザでの主要操作。実機・IME・初心者評価は未実施 | — | CREATIVE_TEST_REPORT.md |

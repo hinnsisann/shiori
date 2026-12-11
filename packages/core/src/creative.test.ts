@@ -148,7 +148,7 @@ describe('discovery', () => {
 describe('readiness and package', () => {
   const concept = (over: Partial<Concept> = {}): Concept => ({
     id: 'k', rev: 'k1', lamport: 1, schemaVersion: 1, createdAt: at, updatedAt: at, name: '時計守', summary: '時間を止める少女', sourceNoteIds: ['a'], sourceWorkspaceId: null, parentConceptId: null, sections: {}, status: 'growing', origin: 'human', lastExportedAt: null, deletedAt: null,
-    form: 'character', blocks: [{ id: 'b1', key: 'appearance', label: '外見', text: '黒い外套', origin: 'human', locked: false }], firstAction: { text: '最初の場面を描く', requiredFiles: [] }, openQuestions: [{ text: '名前', blocking: false, reason: '' }], ...over,
+    form: 'character', blocks: [{ id: 'b0', key: 'core', label: '人物の核心', text: '時間を止める少女', origin: 'human', locked: false }, { id: 'b1', key: 'appearance', label: '外見', text: '黒い外套', origin: 'human', locked: false }], firstAction: { text: '最初の場面を描く', requiredFiles: [] }, openQuestions: [{ text: '名前', blocking: false, reason: '' }], ...over,
   });
 
   it('is ready with an open name, but not with a blocking question, a proposal or a stale package', () => {
@@ -156,22 +156,24 @@ describe('readiness and package', () => {
     expect(conceptReadiness(concept({ openQuestions: [{ text: '能力の代償', blocking: true, reason: '' }] }), () => true).state).toBe('needs-input');
     expect(conceptReadiness(concept({ status: 'candidate' }), () => true).state).toBe('proposal');
     expect(conceptReadiness(concept({ firstAction: null }), () => true).state).toBe('developing');
-    const needs = concept({ firstAction: { text: '描く', requiredFiles: ['SCENE_SEED.md'] } });
+    const needs = concept({ firstAction: { text: '描く', requiredFiles: ['SCENE_SEEDS.md'] } });
     expect(conceptReadiness(needs, () => true).state).toBe('preparing');
-    const prepared = { ...needs, creativeLaunch: { fingerprint: creativeFingerprint(needs), files: ['SCENE_SEED.md'], fullTextNoteIds: [], preparedAt: at } };
+    const prepared = { ...needs, creativeLaunch: { fingerprint: creativeFingerprint(needs), files: ['SCENE_SEEDS.md'], fullTextNoteIds: [], preparedAt: at } };
     expect(conceptReadiness(prepared, () => true).state).toBe('ready');
     expect(conceptReadiness({ ...prepared, summary: '変えた' }, () => true).state).toBe('preparing');
   });
 
   it('writes the form files, marks open items, and a manifest that verifies', async () => {
     const files = buildCreativeFiles(concept(), BUILTIN_FORMS[0], [A], { fullTextNoteIds: new Set(), now: new Date(at) });
-    expect(files.map((f) => f.name)).toEqual(['CHARACTER_SHEET.md', 'APPEARANCE_BRIEF.md', 'SCENE_SEED.md', 'SOURCE_MEMORIES.md', 'NEXT_STEPS.md', 'OPEN_QUESTIONS.md']);
-    expect(files[0].content).toContain('画像は生成していません');
-    expect(files[2].content).toContain('未確定');
-    expect(files[3].content).not.toContain('### 全文');
+    expect(files.map((f) => f.name)).toEqual(['CHARACTER_PROFILE.md', 'APPEARANCE_BRIEF.md', 'DIALOGUE_EXAMPLES.md', 'SCENE_SEEDS.md', 'character.json', 'SOURCE_MEMORIES.md', 'NEXT_STEPS.md', 'OPEN_QUESTIONS.md']);
+    expect(files[0].content).toContain('生成していません');
+    expect(files[3].content).toContain('未確定');
+    expect(files[5].content).not.toContain('### 全文');
+    const json = JSON.parse(files[4].content);
+    expect(json.sections.find((x: { key: string }) => x.key === 'core')).toMatchObject({ content: '時間を止める少女', state: 'edited' });
     const { files: all } = await withCreativeManifest(files, concept(), BUILTIN_FORMS[0], { fullTextNoteIds: new Set(), now: new Date(at) });
     expect(await verifyPackage(all)).toEqual([]);
-    expect(await verifyPackage(all.map((f) => (f.name === 'SCENE_SEED.md' ? { ...f, content: f.content + 'x' } : f)))).toHaveLength(1);
+    expect(await verifyPackage(all.map((f) => (f.name === 'SCENE_SEEDS.md' ? { ...f, content: f.content + 'x' } : f)))).toHaveLength(1);
   });
 
   it('refuses unsafe file names of a custom form', () => {
@@ -183,19 +185,19 @@ describe('readiness and package', () => {
 
 describe('every form makes its own files (FORM-01..12)', () => {
   const expected: Record<string, string[]> = {
-    character: ['CHARACTER_SHEET.md', 'APPEARANCE_BRIEF.md', 'SCENE_SEED.md'],
-    story: ['STORY_SEED.md', 'CHARACTERS.md', 'SCENES.md', 'OPENING.md'],
-    manga: ['MANGA_BRIEF.md', 'NAME.md', 'DIALOGUE.md'],
-    world: ['WORLD_BIBLE.md', 'RULES.md', 'LOCATIONS.md'],
-    game: ['GAME_BRIEF.md', 'GAME_LOOP.md', 'PROTOTYPE.md'],
-    music: ['MUSIC_BRIEF.md', 'STRUCTURE.md', 'MOTIFS.md'],
-    illustration: ['ART_BRIEF.md', 'COMPOSITIONS.md', 'REFERENCES.md'],
-    video: ['VIDEO_BRIEF.md', 'STORYBOARD.md', 'SHOT_LIST.md'],
-    app: ['PROJECT_BRIEF.md', 'REQUIREMENTS.md', 'UI_FLOW.md', 'AGENTS.md', 'CLAUDE.md'],
-    robot: ['DEVICE_BRIEF.md', 'MECHANISM.md', 'CONTROL.md', 'TEST_PLAN.md'],
-    research: ['RESEARCH_PLAN.md', 'HYPOTHESES.md', 'METHODS.md', 'REFERENCES.md'],
-    article: ['ARTICLE_BRIEF.md', 'OUTLINE.md', 'DRAFT.md'],
-    free: ['CREATIVE_BRIEF.md', 'DRAFT.md'],
+    character: ['CHARACTER_PROFILE.md', 'APPEARANCE_BRIEF.md', 'DIALOGUE_EXAMPLES.md', 'SCENE_SEEDS.md', 'character.json'],
+    story: ['STORY_BRIEF.md', 'CHARACTERS.md', 'WORLD.md', 'SCENES.md', 'OPENING_DRAFT.md', 'concept.json'],
+    manga: ['MANGA_BRIEF.md', 'CHARACTERS.md', 'STORYBOARD.md', 'DIALOGUE.md', 'PANELS.json', 'concept.json'],
+    world: ['WORLD_BIBLE.md', 'RULES.md', 'STORY_SEEDS.md', 'concept.json'],
+    game: ['GAME_BRIEF.md', 'RULES.md', 'PROTOTYPE.md', 'ASSETS.md', 'concept.json'],
+    music: ['MUSIC_BRIEF.md', 'STRUCTURE.md', 'MOTIFS.md', 'LYRICS.txt', 'concept.json'],
+    illustration: ['ART_BRIEF.md', 'COMPOSITIONS.md', 'REFERENCES.md', 'concept.json'],
+    video: ['VIDEO_BRIEF.md', 'SCRIPT.md', 'STORYBOARD.md', 'SHOT_LIST.md', 'concept.json'],
+    app: ['PROJECT_BRIEF.md', 'REQUIREMENTS.md', 'AGENTS.md', 'CLAUDE.md', 'concept.json'],
+    robot: ['DEVICE_BRIEF.md', 'TECH_CANDIDATES.md', 'HYPOTHESES.md', 'TEST_PLAN.md', 'concept.json'],
+    research: ['RESEARCH_PLAN.md', 'HYPOTHESES.md', 'METHODS.md', 'REFERENCES.md', 'concept.json'],
+    article: ['OUTLINE.md', 'EVIDENCE.md', 'DRAFT.md', 'concept.json'],
+    free: ['CREATIVE_BRIEF.md', 'DRAFT.md', 'concept.json'],
   };
   for (const form of BUILTIN_FORMS) {
     it(`${form.id}: files of 11.3, open items as 未確定, a manifest that verifies`, async () => {
@@ -220,5 +222,32 @@ describe('ingredient sets', () => {
   it('never labels the seed alone as a set of a pool that had nothing', () => {
     const sets = ingredientSets('a', { related: [], complement: [], distant: [], dormant: [] }, () => false);
     expect(sets).toEqual([{ ids: ['a'], pool: 'seed' }]);
+  });
+});
+
+describe('form-specific readiness (16.3)', () => {
+  const base = (form: string, blocks: [string, string][]): Concept => ({ id: 'k', rev: 'r', lamport: 1, schemaVersion: 1, createdAt: at, updatedAt: at, name: '', summary: '核心', sourceNoteIds: [], sourceWorkspaceId: null, parentConceptId: null, sections: {}, status: 'growing', origin: 'human', lastExportedAt: null, deletedAt: null, form, blocks: blocks.map(([key, text], i) => ({ id: String(i), key, label: key, text, origin: 'human' as const, locked: false })), firstAction: { text: '書く', requiredFiles: [] }, openQuestions: [] });
+  it('a story needs its starting point and a first scene, but no ending or chapters', () => {
+    const r = conceptReadiness(base('story', [['start', '駅で時間が止まる']]), () => true);
+    expect(r.state).toBe('developing');
+    expect(r.unmet.join()).toContain('冒頭の試し書き');
+    expect(conceptReadiness(base('story', [['start', '駅で時間が止まる'], ['opening', '午前零時。']]), () => true).state).toBe('ready');
+  });
+  it('a manga needs a scene and either dialogue or panels; free form only the first act', () => {
+    expect(conceptReadiness(base('manga', [['scene', 'ホーム'], ['panels', '1 振り向く']]), () => true).state).toBe('ready');
+    expect(conceptReadiness(base('manga', [['scene', 'ホーム']]), () => true).state).toBe('developing');
+    expect(conceptReadiness(base('free', []), () => true).state).toBe('ready');
+  });
+  it('lists twelve standard recipes plus leaving the choice to the AI; several need two materials', () => {
+    expect(BUILTIN_RECIPES).toHaveLength(12);
+    expect(BUILTIN_RECIPES.filter((r) => (r.minimumIngredients ?? 1) > 1).map((r) => r.id)).toEqual(['fusion', 'complement', 'contrast', 'serendipity']);
+  });
+});
+
+describe('required materials (09.2)', () => {
+  it('records unused materials and says when a required one was left out', () => {
+    const p = parseCraft(answer({ ingredientUses: [{ ingredientId: 'i1', role: '能力', explanation: '' }], unused: [{ ingredientId: 'i2', reason: '人物の形式に合わなかった' }] }), snapshot({ ingredients: [ing(A, 'i1'), { ...ing(B, 'i2'), required: true }] }), 'deepening', BUILTIN_FORMS, ids(), at);
+    expect(p.unused).toEqual([{ ingredientId: 'i2', reason: '人物の形式に合わなかった' }]);
+    expect(p.limitations.join()).toContain('必ず使う');
   });
 });

@@ -150,7 +150,7 @@ export function FocusWorkspace({ workspace, onClose }: { workspace: Workspace; o
             </button>
           )}
         </div>
-        <p className="muted small">構想は「構想・実行準備」の場所に置かれ、この作業場とつながったままです。</p>
+        <p className="muted small">構想は「構想・創作準備」の場所に置かれ、この作業場とつながったままです。</p>
       </section>
 
       {!!edges.length && (

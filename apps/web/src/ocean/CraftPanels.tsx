@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { X } from 'lucide-react';
 import { ATTRIBUTE_TYPES, BUILTIN_FORMS, DIRECTIONS, addIngredient, discoveryPools, emptyCraft, formById, noteTitle, safeArtifactName, setKey, uuid } from '@shiori/core';
-import type { CraftRun, CreativeBlock, CreativeForm, CreativeIngredient, CreativeProposal, CreativeRecipe, Note, Workspace } from '@shiori/core';
+import type { CraftRun, CreativeBlock, CreativeDirection, CreativeForm, CreativeIngredient, CreativeProposal, CreativeRecipe, Note, Workspace } from '@shiori/core';
 import { NotePicker } from '../app/components';
 import { useNotify, useRepo, useSettings } from '../app/context';
 import { adoptProposal, aiBlocked, newRun, profileNote, runCraft } from '../ai/creative';
@@ -265,6 +265,7 @@ export function ProposalPanel({ workspace, runId, proposalId, onOpen, onClose }:
   const run = useLiveQuery(() => repo.db.craftRuns.get(runId), [repo, runId]);
   const customForms = useLiveQuery(() => repo.db.creativeForms.toArray(), [repo]) ?? [];
   const forms: CreativeForm[] = [...BUILTIN_FORMS, ...customForms];
+  const [picked, setPicked] = useState<Set<string>>(new Set());
   const p = run?.proposals.find((x) => x.id === proposalId);
   if (!run || !p) return null;
   const form = formById(forms, p.form) ?? formById(forms, 'free')!;
@@ -296,13 +297,16 @@ export function ProposalPanel({ workspace, runId, proposalId, onOpen, onClose }:
     return copy.id;
   };
 
-  /** 04.5: what is kept becomes a hard constraint of the next craft; everything else may change. */
-  const remake = async () => {
+  /**
+   * 04.5 / 10.6: what is kept becomes a hard constraint of the next craft; everything else may
+   * change. With a direction given only that direction is tried, as a new branch.
+   */
+  const remake = async (only?: CreativeDirection) => {
     const locked = p.blocks.filter((b) => b.locked);
-    if (!locked.length) return notify('残す要素に印を付けてください', 'error');
-    const created = newRun(workspace.id, { ...run.input, lockedBlocks: locked }, ['deepening', 'combination', 'transformation'], 'branch', settings.ai.llmModel);
+    if (!locked.length && !only) return notify('残す要素に印を付けてください', 'error');
+    const created = newRun(workspace.id, { ...run.input, lockedBlocks: locked }, only ? [only] : ['deepening', 'combination', 'transformation'], 'branch', settings.ai.llmModel);
     await repo.db.craftRuns.put(created);
-    notify('残す要素を固定して作り直しています。結果は作業台に並びます。');
+    notify(only ? '別の方向で作っています。結果は作業台に並び、この案は残ります。' : '残す要素を固定して作り直しています。結果は作業台に並びます。');
     onClose();
     runCraft(repo, settings.ai, created.id).catch((e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error'));
   };
@@ -312,7 +316,7 @@ export function ProposalPanel({ workspace, runId, proposalId, onOpen, onClose }:
     const concept = await adoptProposal(repo, runId, proposalId, 'growing', workspace.id);
     if (!concept) return;
     await repo.db.creativeEvents.put({ id: uuid(), noteId: null, kind: 'accepted', key: concept.id, at: new Date().toISOString() });
-    notify(`「${concept.name}」を構想・実行準備に置きました`);
+    notify(`「${concept.name}」を構想・創作準備に置きました`);
   };
 
   const refuse = async () => {
@@ -320,6 +324,19 @@ export function ProposalPanel({ workspace, runId, proposalId, onOpen, onClose }:
     const notes = run.input.ingredients.filter((i) => i.source.kind === 'memory').map((i) => ({ id: i.source.id!, rev: i.source.revisionId ?? '' }));
     await repo.db.creativeEvents.put({ id: uuid(), noteId: null, kind: 'refused-set', key: setKey(notes), at: new Date().toISOString() });
     onClose();
+  };
+
+  /** 10.3: only the chosen parts become a new proposal of one's own, each keeping where it came from. */
+  const adoptParts = async () => {
+    const chosen = p.blocks.filter((b) => picked.has(b.id));
+    if (!chosen.length) return notify('採る部分に印を付けてください', 'error');
+    const part: CreativeProposal = { ...p, id: uuid(), title: `${p.title || '無題'}（一部）`, origin: 'human', status: 'proposal', acceptedConceptId: null, parentProposalId: p.id, duplicateOf: null, blocks: chosen.map((b) => ({ ...b, id: uuid(), from: { proposalId: p.id, blockId: b.id } })), createdAt: new Date().toISOString() };
+    await repo.db.transaction('rw', repo.db.craftRuns, async () => {
+      const r = await repo.db.craftRuns.get(runId);
+      if (r) await repo.db.craftRuns.put({ ...r, proposals: [...r.proposals, part] });
+    });
+    setPicked(new Set());
+    onOpen({ runId, proposalId: part.id });
   };
 
   const others = run.proposals.filter((x) => x.id !== p.id && x.status !== 'dismissed');
@@ -366,7 +383,21 @@ export function ProposalPanel({ workspace, runId, proposalId, onOpen, onClose }:
         <p className="small muted">
           組み合わせ方：{run.input.recipe.name}（版 {run.input.recipe.version}）{run.input.intent ? `・意図：${run.input.intent}` : ''}
         </p>
+        {!!p.unused?.length && (
+          <p className="small unmet">
+            使わなかった材料：
+            {p.unused.map((u) => {
+              const i = ingredient(u.ingredientId);
+              return `${i ? ingredientLabel(world, i).slice(0, 20) : '材料'}${u.reason ? `（${u.reason}）` : ''}`;
+            }).join('、')}
+          </p>
+        )}
         {p.rationale && <p className="small">組み合わせた理由：{p.rationale}</p>}
+        {p.origin === 'ai' && (
+          <p className="small muted">
+            原文から確認できる要素：{p.blocks.filter((b) => b.origin === 'source').map((b) => b.label).join('・') || 'なし'}／AI が加えた設定や解釈：{p.blocks.filter((b) => b.origin !== 'source' && b.origin !== 'human').map((b) => b.label).join('・') || 'なし'}
+          </p>
+        )}
         {p.novelty && <p className="small">新しいところ：{p.novelty}</p>}
         {!!p.evidence.length && (
           <ul className="plain small">
@@ -386,6 +417,9 @@ export function ProposalPanel({ workspace, runId, proposalId, onOpen, onClose }:
         {p.blocks.map((b, k) => (
           <div key={b.id} className={`block${b.locked ? ' locked' : ''}`}>
             <div className="row small">
+              <label className="check" title="この部分だけを採る">
+                <input type="checkbox" checked={picked.has(b.id)} onChange={(e) => setPicked(new Set(e.target.checked ? [...picked, b.id] : [...picked].filter((x) => x !== b.id)))} /> 採る
+              </label>
               <strong>{b.label}</strong>
               <span className="muted">{{ source: '原文にある内容', inference: '解釈', creative: '創作', human: '本人' }[b.origin]}</span>
               {b.from && <span className="muted">（別の案から）</span>}
@@ -473,7 +507,7 @@ export function ProposalPanel({ workspace, runId, proposalId, onOpen, onClose }:
       <div className="row">
         {p.status === 'accepted' && p.acceptedConceptId ? (
           <button type="button" className="primary" onClick={() => jumpTo(`concept:${p.acceptedConceptId}`)}>
-            構想・実行準備で見る
+            構想・創作準備で見る
           </button>
         ) : (
           <button type="button" className="primary" onClick={() => void grow()}>
@@ -490,6 +524,19 @@ export function ProposalPanel({ workspace, runId, proposalId, onOpen, onClose }:
             分岐する
           </button>
         )}
+        {!!picked.size && (
+          <button type="button" onClick={() => void adoptParts()}>
+            選んだ {picked.size} 件で新しい案を作る
+          </button>
+        )}
+        <select value="" aria-label="別の方向で作り直す" disabled={!!blocked} onChange={(e) => e.target.value && void remake(e.target.value as CreativeDirection)}>
+          <option value="">別の方向性で…</option>
+          {DIRECTIONS.filter(([d]) => d !== p.direction).map(([d, name, hint]) => (
+            <option key={d} value={d}>
+              {name}（{hint}）
+            </option>
+          ))}
+        </select>
         <button type="button" disabled={!!blocked} title={blocked ?? undefined} onClick={() => void remake()}>
           残す要素を固定して作り直す
         </button>

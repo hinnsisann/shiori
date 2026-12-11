@@ -1639,3 +1639,25 @@ details > summary {
   font-size: 11px;
   opacity: 0.8;
 }
+.node-sources {
+  margin-top: 4px;
+  font-size: 12px;
+  opacity: 0.8;
+}
+.node-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+.node-actions button {
+  font-size: 12px;
+  padding: 2px 8px;
+}
+.ingredient .check {
+  white-space: nowrap;
+  font-size: 12px;
+}
+.bench-mode {
+  margin-left: auto;
+  font-size: 13px;
+}

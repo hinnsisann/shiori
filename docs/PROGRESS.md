@@ -4,6 +4,8 @@
 
 ## 現在地
 
+**2026-12-12**：技術仕様 [CREATIVE_CRAFTING_SPEC_2.3.md](CREATIVE_CRAFTING_SPEC_2.3.md) を採用し、先行実装との差分（形式別 Ready、成果物名と JSON、必須材料、部分採用、AI 形式変換、この思考を材料にする、構想・創作準備の表示、生成器の一覧、探索の上限と公平性）を実装した（ローカルにコミット、未 push）。受け入れ試験は CREATIVE_TEST_REPORT.md の先頭。**Creative Crafting 全体はまだ完成ではない**：Phase 7（MIDI・SVG・画像・音声の生成器）は未実装、実機・IME・初心者評価は未実施。
+
 **Rev.2.3 Creative Crafting** を Phase 0〜7 まで実装し、b1ae600 として push・GitHub Pages に公開した（公開版のバンドルがローカルのビルドと sha256 で一致）。仕様 [CREATIVE_CRAFTING_REV_2_3.md](CREATIVE_CRAFTING_REV_2_3.md)、記録 [REV2.3_PHASES.md](REV2.3_PHASES.md)、試験 [CREATIVE_TEST_REPORT.md](CREATIVE_TEST_REPORT.md)（71 項目：PASS 66（多くは範囲つき）、NOT RUN 5）。
 
 | Rev.2.3 | 状態 |
