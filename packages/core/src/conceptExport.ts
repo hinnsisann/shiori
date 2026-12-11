@@ -1,4 +1,5 @@
 import { strToU8, zipSync } from 'fflate';
+import { creativeFingerprint } from './creative';
 import { hash32 } from './placement';
 import { formatDate, noteTitle, sha256Hex } from './text';
 import { CONCEPT_SECTIONS } from './types';
@@ -90,11 +91,35 @@ export interface Readiness {
  * and the start package was really built from exactly this content. Text an AI wrote
  * counts only after the user adopted it; an AI draft alone is never ready.
  */
+/**
+ * Rev.2.3 12.1: ready means the chosen first act can begin, not that the work is planned out.
+ * A name or an ending may stay open; a blocking question or a file the act needs may not.
+ */
+function creativeReadiness(concept: Concept): Readiness {
+  const unmet: string[] = [];
+  if (!concept.summary.trim()) unmet.push('核心（何を作るのか）');
+  const action = concept.firstAction;
+  if (!action?.text.trim()) unmet.push('最初の具体的な行動');
+  const blocking = (concept.openQuestions ?? []).filter((q) => q.blocking && q.text.trim());
+  if (blocking.length) return { state: 'needs-input', unmet: [...blocking.map((q) => `決める必要があること：${q.text}`), ...unmet] };
+  if (unmet.length) return { state: 'developing', unmet };
+  const needed = action!.requiredFiles;
+  if (needed.length) {
+    const launch = concept.creativeLaunch;
+    if (!launch) return { state: 'preparing', unmet: [`最初の一歩に使う資料（${needed.join('、')}）の生成`] };
+    if (launch.fingerprint !== creativeFingerprint(concept)) return { state: 'preparing', unmet: ['内容が変わったので資料の作り直し'] };
+    const missing = needed.filter((n) => !launch.files.includes(n));
+    if (missing.length) return { state: 'preparing', unmet: [`資料にない：${missing.join('、')}`] };
+  }
+  return { state: 'ready', unmet: [] };
+}
+
 export function conceptReadiness(concept: Concept, hasNote: (id: string) => boolean): Readiness {
   if (concept.deletedAt) return { state: 'dismissed', unmet: [] };
   if (concept.status === 'candidate' || concept.status === 'discovered') return { state: 'proposal', unmet: ['採用するかの判断'] };
   if (concept.status === 'started') return { state: 'started', unmet: [] };
   if (concept.status === 'paused' || concept.status === 'archived') return { state: 'paused', unmet: [] };
+  if (concept.form) return creativeReadiness(concept);
   const filled = (key: ConceptSectionKey) => !!concept.sections[key]?.trim();
   const unmet: string[] = [];
   if (!filled('purpose')) unmet.push('目的');

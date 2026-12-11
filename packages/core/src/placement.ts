@@ -7,10 +7,10 @@ import { bigrams, jaccard } from './ai';
  * PLACE-01..05: every note, concept and workspace label has one lasting world
  * position. Positions are chosen once and only change when the user drags.
  */
-export type PlacementTarget = 'memory' | 'concept' | 'workspace' | 'harbor';
+export type PlacementTarget = 'memory' | 'concept' | 'workspace' | 'harbor' | 'bench';
 
 /** What a node shows, which decides its base size and far-view mark. */
-export type NodeVariant = 'text' | 'long' | 'image' | 'audio' | 'file' | 'concept' | 'workspace' | 'workshop' | 'harbor';
+export type NodeVariant = 'text' | 'long' | 'image' | 'audio' | 'file' | 'concept' | 'workspace' | 'workshop' | 'harbor' | 'bench';
 
 export interface Placement extends Rect {
   /** `${targetType}:${targetId}` */

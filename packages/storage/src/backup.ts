@@ -35,7 +35,10 @@ export async function exportBackup(repo: Repo): Promise<Uint8Array> {
   // World positions are device-local and not synced, so the backup is their only copy elsewhere (SAFE-02).
   const placements = await db.placements.toArray();
   counts.placements = placements.length;
-  const recordsBytes = strToU8(JSON.stringify({ changes, records, placements }));
+  // Rev.2.3: crafts, user recipes and forms exist only on this device.
+  const local = { craftRuns: await db.craftRuns.toArray(), creativeRecipes: await db.creativeRecipes.toArray(), creativeForms: await db.creativeForms.toArray() };
+  for (const [name, rows] of Object.entries(local)) counts[name] = rows.length;
+  const recordsBytes = strToU8(JSON.stringify({ changes, records, placements, local }));
   const hashes = new Set<string>();
   for (const c of changes) {
     if (c.entityType === 'attachment' && c.record && 'sha256' in c.record) hashes.add(c.record.sha256);
@@ -127,7 +130,7 @@ export async function importBackup(repo: Repo, data: Uint8Array): Promise<Import
   if (manifest.schemaVersion > SCHEMA_VERSION) throw new StorageError('より新しい版のShiOriで作られたバックアップです。アプリを更新してください。');
   if ((await sha256Hex(entries['records.json'])) !== manifest.recordsSha256) throw new StorageError('records.json のハッシュが一致しません。');
 
-  const parsed = JSON.parse(strFromU8(entries['records.json'])) as { changes: unknown[]; placements?: unknown[] };
+  const parsed = JSON.parse(strFromU8(entries['records.json'])) as { changes: unknown[]; placements?: unknown[]; local?: Record<string, unknown[]> };
   if (!Array.isArray(parsed.changes) || !parsed.changes.every(isChange)) throw new StorageError('変更履歴の形式が正しくありません。');
   const placements = parsed.placements ?? [];
   if (!Array.isArray(placements) || !placements.every(isPlacement)) throw new StorageError('配置データの形式が正しくありません。');
@@ -161,5 +164,13 @@ export async function importBackup(repo: Repo, data: Uint8Array): Promise<Import
   const placed = new Set(await repo.db.placements.toCollection().primaryKeys());
   const missing = placements.filter((p) => !placed.has(p.id));
   await repo.db.placements.bulkPut(missing);
+  // Records already here win, as with positions.
+  for (const name of ['craftRuns', 'creativeRecipes', 'creativeForms'] as const) {
+    const rows = parsed.local?.[name];
+    if (!Array.isArray(rows)) continue;
+    const table = repo.db.table<{ id: string }, string>(name);
+    const have = new Set(await table.toCollection().primaryKeys());
+    await table.bulkPut(rows.filter((r): r is { id: string } => !!r && typeof (r as { id?: unknown }).id === 'string' && !have.has((r as { id: string }).id)));
+  }
   return { changes: changes.length, applied, attachmentsAdded, placementsAdded: missing.length };
 }

@@ -1,4 +1,5 @@
 import { useState, useSyncExternalStore } from 'react';
+import { DISCOVERY_LIMITS, discoverOnce } from './creative';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { isLoopback } from '@shiori/core';
 import { useNotify, useRepo, useSettings } from '../app/context';
@@ -125,6 +126,56 @@ export function AiSection() {
           分析結果を消す
         </button>
       </div>
+      <CreativeAiSettings />
     </section>
+  );
+}
+
+/** Rev.2.3 09.3 / 08.4: what the AI may do for creation; each mode is a permission, not a ratio. */
+function CreativeAiSettings() {
+  const repo = useRepo();
+  const notify = useNotify();
+  const settings = useSettings();
+  const mode = settings.creativeMode ?? 'collaboration';
+  const [running, setRunning] = useState(false);
+  return (
+    <fieldset className="plain-fieldset">
+      <legend>創作での AI の関わり方</legend>
+      {(
+        [
+          ['human', '人間中心', 'AI は自分から提案しません。作業台で頼んだときだけ使います。'],
+          ['collaboration', '共同創作（既定）', '作業台で材料・変換・別案を AI に頼めます。自分から探しには行きません。'],
+          ['discovery', 'AI に探索させる', 'このタブが開いている間、保存済みの記憶から組み合わせを探し、構想・実行準備に「AI からの提案」を置きます。採用と開始はあなただけが行います。'],
+        ] as const
+      ).map(([k, name, hint]) => (
+        <label key={k} className="check">
+          <input type="radio" name="creative-mode" checked={mode === k} onChange={() => void repo.updateSettings({ creativeMode: k })} /> {name} <span className="muted small">{hint}</span>
+        </label>
+      ))}
+      {mode === 'discovery' && (
+        <p className="small">
+          探す頻度{' '}
+          <select value={settings.discoveryPace ?? 'standard'} onChange={(e) => void repo.updateSettings({ discoveryPace: e.target.value as 'low' | 'standard' | 'manual' })}>
+            <option value="standard">標準（約10分ごと）</option>
+            <option value="low">低（約1時間ごと）</option>
+            <option value="manual">手動のみ</option>
+          </select>{' '}
+          <button
+            type="button"
+            disabled={running}
+            onClick={() => {
+              setRunning(true);
+              discoverOnce(repo, settings, 0, () => false)
+                .then((o) => notify(o.message, o.kind === 'blocked' ? 'error' : 'info'))
+                .catch((e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error'))
+                .finally(() => setRunning(false));
+            }}
+          >
+            {running ? '探しています…' : '今すぐ一つ探す'}
+          </button>
+        </p>
+      )}
+      <p className="muted small">上限：一度の起動で {DISCOVERY_LIMITS.perSession} 件・一日 {DISCOVERY_LIMITS.perDay} 件・未読の提案 {DISCOVERY_LIMITS.unread} 件まで。止めても、すでにある提案は消えません。モデルへ送った要求は取り消せない場合があります。除外した記憶は使いません。</p>
+    </fieldset>
   );
 }

@@ -30,7 +30,7 @@ function usePackage(concept: Concept) {
 }
 
 /** The files themselves, to read before they leave ShiOri; copying or downloading is the user's own step. */
-function PackageView({ concept, files }: { concept: Concept; files: ExportFile[] }) {
+export function PackageView({ concept, files }: { concept: Concept; files: ExportFile[] }) {
   const repo = useRepo();
   const notify = useNotify();
   const [current, setCurrent] = useState(files[0]?.name ?? '');
@@ -220,7 +220,7 @@ function Go({ concept, startGo }: { concept: Concept; startGo: boolean }) {
   );
 }
 
-function History({ concept }: { concept: Concept }) {
+export function History({ concept }: { concept: Concept }) {
   const repo = useRepo();
   const history = useLiveQuery(() => repo.history(concept.id), [repo, concept.rev]);
   const versions = (history ?? []).filter((c) => c.record).reverse();

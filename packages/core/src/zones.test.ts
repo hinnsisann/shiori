@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  placeBench,
   HARBOR_PLACEMENT,
   HARBOR_SIZE,
   SpatialGrid,
@@ -18,7 +19,7 @@ import {
   workspaceAnchor,
   workspaceNodeRect,
 } from './index';
-import type { Concept, LayoutInput, Note, Placement, Relation, Workspace, WorkspaceNode } from './index';
+import type { Concept, LayoutInput, Note, Placement, Rect, Relation, Workspace, WorkspaceNode } from './index';
 
 const at = (i: number) => new Date(Date.UTC(2026, 0, 1) + i * 3600_000).toISOString();
 
@@ -150,5 +151,20 @@ describe('concept readiness (Rev.2.2 09.2)', () => {
 
   it('ignores the order of sections and empty ones in the fingerprint', () => {
     expect(conceptFingerprint(concept('a', { sections: { purpose: 'p', approach: 'a', risks: ' ' } }))).toBe(conceptFingerprint(concept('a', { sections: { approach: 'a', purpose: 'p' } })));
+  });
+});
+
+describe('placeBench', () => {
+  const zone = { id: 'workspace:w', targetType: 'workspace' as const, targetId: 'w', variant: 'workshop' as const, x: 560, y: 380, w: 1120, h: 760, userMoved: false, updatedAt: 't' };
+  it('uses free room inside the zone, else grows it downward without moving its corner', () => {
+    expect(placeBench(zone, [], new SpatialGrid([zone]), 'w', 't')?.zone).toBe(zone);
+    const card = { id: 'card:c', x: 560, y: 380, w: 240, h: 120 };
+    const placed = placeBench(zone, [card], new SpatialGrid<Rect>([zone, card]), 'w', 't')!;
+    expect(placed.zone.x - placed.zone.w / 2).toBe(0);
+    expect(placed.zone.y - placed.zone.h / 2).toBe(0);
+    expect(placed.zone.h).toBeGreaterThan(760);
+    const b = placed.bench;
+    expect(b.y - b.h / 2).toBeGreaterThanOrEqual(760 - 44);
+    expect(b.y + b.h / 2).toBeLessThanOrEqual(placed.zone.h);
   });
 });

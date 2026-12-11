@@ -19,7 +19,7 @@ export function FocusWorkspace({ workspace, onClose }: { workspace: Workspace; o
   const repo = useRepo();
   const notify = useNotify();
   const settings = useSettings();
-  const { world, jumpTo, deleteWorkspace, addToWorkspace, writeIn, growConcept, connect } = useOcean();
+  const { world, jumpTo, deleteWorkspace, addToWorkspace, writeIn, growConcept, connect, openBench } = useOcean();
   const [adding, setAdding] = useState(false);
   const cards = [...world.cards.values()].filter((c) => c.workspaceId === workspace.id);
   const refs = cards.filter((c) => c.kind === 'note' && c.refId && world.notes.has(c.refId));
@@ -99,6 +99,9 @@ export function FocusWorkspace({ workspace, onClose }: { workspace: Workspace; o
         </p>
       )}
       <div className="row">
+        <button type="button" className="primary" onClick={() => void openBench(workspace.id)}>
+          作業台を開く
+        </button>
         <button type="button" onClick={() => writeIn(workspace.id)}>
           ここに書く
         </button>
@@ -189,6 +192,11 @@ export function FocusWorkspace({ workspace, onClose }: { workspace: Workspace; o
             </li>
           ))}
         </ul>
+        {!!noteIds.length && (
+          <button type="button" className="link small" onClick={() => void openBench(workspace.id, ordered)}>
+            置いてある記憶をすべて作業台の材料にする
+          </button>
+        )}
         {cards.length > refs.length && <p className="muted small">ほかに自由記述などのカードが{cards.length - refs.length}枚あります。</p>}
       </section>
       <section className="focus-section">

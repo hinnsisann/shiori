@@ -28,6 +28,7 @@ const ZONE_BG = '#f0f0f0';
 const ZONE_BORDER = '#d6d6d6';
 const ZONE_BORDER_ACTIVE = '#a3a3a3';
 const ZONE_DESCRIPTION = '#737373';
+const SURFACE = '#ffffff';
 
 export const isZone = (it: Item) => it.kind === 'harbor' || (it.kind === 'workspace' && it.variant === 'workshop');
 export const ZONE_ROLE = { workshop: '記憶を集め、つなげて、考えを深める場所', harbor: '構想を整え、開始資料を準備して、GO を出す場所' };
@@ -192,7 +193,24 @@ export function drawWorld(ctx: CanvasRenderingContext2D, state: DrawState) {
  */
 function drawZones(ctx: CanvasRenderingContext2D, state: DrawState) {
   const { cam, size, lod } = state;
-  for (const it of state.visible) {
+  // Benches lie on their zones, so zones go first.
+  for (const it of [...state.visible].sort((a, b) => Number(a.kind === 'bench') - Number(b.kind === 'bench'))) {
+    if (it.kind === 'bench') {
+      // The bench is a surface in its zone; its controls are DOM and appear close up only.
+      const a = toScreen(cam, size, it.x - it.w / 2, it.y - it.h / 2);
+      ctx.fillStyle = SURFACE;
+      ctx.strokeStyle = ZONE_BORDER;
+      ctx.lineWidth = 1;
+      ctx.fillRect(a.x, a.y, it.w * cam.z, it.h * cam.z);
+      ctx.strokeRect(a.x + 0.5, a.y + 0.5, it.w * cam.z, it.h * cam.z);
+      if (lod < 2 && it.w * cam.z > 80) {
+        ctx.fillStyle = ZONE_DESCRIPTION;
+        ctx.textBaseline = 'top';
+        ctx.font = `13px ${FONT}`;
+        ctx.fillText(lod === 1 ? '作業台 — 材料 → 組み合わせ方 → 生まれた可能性' : '作業台', a.x + 8, a.y + 8);
+      }
+      continue;
+    }
     if (!isZone(it)) continue;
     const a = toScreen(cam, size, it.x - it.w / 2, it.y - it.h / 2);
     const w = it.w * cam.z;
@@ -229,7 +247,7 @@ function drawFar(ctx: CanvasRenderingContext2D, state: DrawState) {
   const { world, cam, size, lod } = state;
   const labels: { item: Item; p: Point; r: number; priority: number }[] = [];
   for (const it of state.visible) {
-    if (isZone(it)) continue;
+    if (isZone(it) || it.kind === 'bench') continue;
     const p = toScreen(cam, size, it.x, it.y);
     if (it.kind === 'workspace') {
       labels.push({ item: it, p, r: 0, priority: 3 });
@@ -303,6 +321,7 @@ function drawFar(ctx: CanvasRenderingContext2D, state: DrawState) {
 export function hitFar(state: Pick<DrawState, 'world' | 'cam' | 'size' | 'lod' | 'visible'>, sx: number, sy: number): Item[] {
   const hits: { item: Item; d: number }[] = [];
   for (const it of state.visible) {
+    if (it.kind === 'bench') continue;
     if (isZone(it)) {
       const a = toScreen(state.cam, state.size, it.x - it.w / 2, it.y - it.h / 2);
       const band = Math.max(28, ZONE_HEAD * state.cam.z);

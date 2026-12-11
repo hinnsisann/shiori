@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { CONCEPT_STATE_LABEL, EXCERPT_CHARS, ZONE_HEAD, formatDate, noteTitle } from '@shiori/core';
+import { BUILTIN_FORMS, CONCEPT_STATE_LABEL, EXCERPT_CHARS, ZONE_HEAD, formatDate, noteTitle } from '@shiori/core';
 import type { Attachment, Concept, Note, Readiness, Workspace, WorkspaceNode } from '@shiori/core';
 import { useBlobUrl, useRepo } from '../app/context';
 import { previewKind } from '../app/files';
@@ -99,6 +99,8 @@ export const MemoryNode = memo(function MemoryNode({ item, note, files, flags }:
 
 /** Rev.2.2 08.5: name, one line of what it is, where it stands, and GO only when it really is ready. */
 export function ConceptNode({ item, concept, readiness, flags, onGo }: { item: Item; concept: Concept; readiness: Readiness; flags: NodeFlags; onGo(): void }) {
+  const form = concept.form ? BUILTIN_FORMS.find((f) => f.id === concept.form) : undefined;
+  if (concept.form) return <CreativeNode item={item} concept={concept} readiness={readiness} flags={flags} onGo={onGo} formName={form?.name ?? '自分の形式'} />;
   const step = concept.sections.nextActions?.split('\n')[0];
   const proposal = readiness.state === 'proposal';
   return (
@@ -110,6 +112,37 @@ export function ConceptNode({ item, concept, readiness, flags, onGo }: { item: I
       {readiness.state === 'ready' && (
         <button type="button" className="go-button ui" onClick={onGo} title="開始資料を確かめて、この構想を始める">
           GO
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Rev.2.3 03.2: a creative seed in the harbor shows its own kind of preview — a character's core,
+ * a story's opening, a manga's panels — as text, and says so; nothing that was not made is shown.
+ */
+function CreativeNode({ item, concept, readiness, flags, onGo, formName }: { item: Item; concept: Concept; readiness: Readiness; flags: NodeFlags; onGo(): void; formName: string }) {
+  const form = BUILTIN_FORMS.find((f) => f.id === concept.form);
+  const preview = (concept.blocks ?? []).find((b) => b.key === form?.previewKey && b.text.trim()) ?? (concept.blocks ?? []).find((b) => b.text.trim());
+  const proposal = readiness.state === 'proposal';
+  return (
+    <div className={cls(`node node-concept node-creative${proposal ? ' proposal' : ''}`, flags)} style={box(item)} data-item={item.id} role="button" tabIndex={-1} aria-label={`${formName} ${concept.name}（${CONCEPT_STATE_LABEL[readiness.state]}）`}>
+      <div className="node-date">
+        {formName}・{proposal ? (concept.origin === 'ai' ? 'AI からの提案' : '未採用の案') : CONCEPT_STATE_LABEL[readiness.state]}
+      </div>
+      <div className="node-heading">{concept.name}</div>
+      {concept.summary && <div className="node-text">{concept.summary.split('\n')[0]}</div>}
+      {preview && (
+        <div className="node-preview">
+          <span className="node-preview-label">{preview.label}（文章）</span>
+          {preview.text.split('\n')[0].slice(0, 80)}
+        </div>
+      )}
+      {concept.firstAction && !proposal && <div className="node-step">最初の一歩：{concept.firstAction.text}</div>}
+      {readiness.state === 'ready' && (
+        <button type="button" className="go-button ui" onClick={onGo} title="準備した資料を確かめて始める">
+          {form?.goLabel ?? '始める'}
         </button>
       )}
     </div>

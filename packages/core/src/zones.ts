@@ -195,3 +195,25 @@ export function placeInHarbor(harbor: Placement, placements: Iterable<Rect>, gri
   if (grown && again) return { spot: again, harbor: grown, outside: false };
   return { spot: findFreeSpot(grid, { x: harbor.x, y: harbor.y + harbor.h / 2 + size.h }, size, id), harbor, outside: true };
 }
+
+/** Rev.2.3 03.1: the bench of a workshop, inside its zone (width within 760–920 WU). */
+export const BENCH_SIZE = { w: 920, h: 600 };
+const BENCH_GAP = 24;
+
+/**
+ * Places a bench in a workshop zone: in free room inside it when there is some, otherwise
+ * below (or else to the right of) what is there, growing the zone. The top-left never moves,
+ * so cards stay where they are. Null when the zone cannot grow without touching others.
+ */
+export function placeBench(zone: Placement, taken: Rect[], grid: SpatialGrid<Rect>, workspaceId: string, now: string): { zone: Placement; bench: Placement } | null {
+  const make = (x: number, y: number, z: Placement) => ({ zone: z, bench: { id: placementId('bench', workspaceId), targetType: 'bench' as const, targetId: workspaceId, variant: 'bench' as const, x, y, w: BENCH_SIZE.w, h: BENCH_SIZE.h, userMoved: false, updatedAt: now } });
+  const inside = spotInZone(zone, taken, BENCH_SIZE);
+  if (inside) return make(inside.x, inside.y, zone);
+  const own = new Set([zone.id, ...taken.map((t) => (t as Rect & { id?: string }).id).filter(Boolean)]);
+  const grown = growZone(zone, grid, { w: BENCH_SIZE.w + BENCH_GAP, h: BENCH_SIZE.h + BENCH_GAP }, (id) => own.has(id));
+  if (!grown) return null;
+  const corner = { x: zone.x - zone.w / 2, y: zone.y - zone.h / 2 };
+  const next = { ...grown, updatedAt: now };
+  if (grown.h > zone.h) return make(corner.x + ZONE_PAD + BENCH_SIZE.w / 2, corner.y + zone.h - ZONE_PAD + BENCH_GAP + BENCH_SIZE.h / 2, next);
+  return make(corner.x + zone.w - ZONE_PAD + BENCH_GAP + BENCH_SIZE.w / 2, corner.y + ZONE_HEAD + BENCH_SIZE.h / 2, next);
+}

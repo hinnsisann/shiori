@@ -8,3 +8,4 @@ export * from './recall';
 export * from './conceptExport';
 export * from './ai';
 export * from './zones';
+export * from './creative';

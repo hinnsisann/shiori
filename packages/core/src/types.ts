@@ -1,4 +1,5 @@
 import type { ExportDomain } from './conceptExport';
+import type { CraftState, CreativeBlock, CreativeDirection, CreativeMode, FirstAction, IngredientUse, OpenQuestion } from './creative';
 import type { AiSettings } from './ai';
 
 export const SCHEMA_VERSION = 1;
@@ -51,6 +52,8 @@ export interface Workspace extends Versioned {
   name: string;
   /** Rev.2.2 07.5: the note the workshop was started from, laid in its middle. */
   focalNoteId?: string | null;
+  /** Rev.2.3 04: the bench of this workshop (materials, recipe, form, intent). */
+  craft?: CraftState | null;
   lastOpenedAt: Iso | null;
   deletedAt: Iso | null;
 }
@@ -187,6 +190,37 @@ export interface Concept extends Versioned {
   launch?: LaunchPrep | null;
   /** Rev.2.2 09.4: when the user pressed GO. A download alone never sets it. */
   startedAt?: Iso | null;
+  /** Rev.2.3: the creative form; a concept without it is a Rev.2.2 concept and keeps its sections. */
+  form?: string;
+  blocks?: CreativeBlock[];
+  firstAction?: FirstAction | null;
+  openQuestions?: OpenQuestion[];
+  /** How the proposal was made, kept apart from the person's own text. */
+  creative?: CreativeOrigin | null;
+  /** The creative start package as last prepared (12.1). */
+  creativeLaunch?: CreativeLaunch | null;
+}
+
+export interface CreativeOrigin {
+  runId: string | null;
+  proposalId: string | null;
+  direction: CreativeDirection | null;
+  recipe: { id: string; version: number; name: string } | null;
+  ingredientUses: IngredientUse[];
+  rationale: string;
+  novelty: string;
+  evidence: Evidence[];
+  limitations: string[];
+  modelId: string | null;
+  /** The revision of the concept this one branched from (04.5, 10.3). */
+  forkedFromRevisionId?: string | null;
+}
+
+export interface CreativeLaunch {
+  fingerprint: string;
+  files: string[];
+  fullTextNoteIds: string[];
+  preparedAt: Iso;
 }
 
 export interface LaunchPrep {
@@ -328,6 +362,10 @@ export interface Settings {
   ai: AiSettings;
   /** Shows every connection at once instead of only those around the selection (SYN-H03). */
   showAllLinks: boolean;
+  /** Rev.2.3 09.3: what the AI may do on its own. Discovery needs it to be 'discovery'. */
+  creativeMode?: CreativeMode;
+  /** Rev.2.3 08.4: how often discovery runs when allowed. */
+  discoveryPace?: 'low' | 'standard' | 'manual';
 }
 
 export const DEFAULT_SETTINGS: Settings = {

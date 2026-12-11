@@ -5,7 +5,7 @@ import type { AiCandidate, Attachment, Bookmark, Concept, NodeVariant, Note, Pla
 import { useNotify, useRepo } from '../app/context';
 
 /** A workspace item is its whole workshop zone (Rev.2.2); 'harbor' is the launch harbor. */
-export type ItemKind = 'memory' | 'concept' | 'workspace' | 'card' | 'harbor';
+export type ItemKind = 'memory' | 'concept' | 'workspace' | 'card' | 'harbor' | 'bench';
 
 /** Anything drawn in the world, with its current world rectangle. */
 export interface Item extends Rect {
@@ -109,8 +109,8 @@ export function useWorld(): World {
     for (const p of placements.values()) {
       if (p.targetType === 'memory' && !base.notes.has(p.targetId)) continue;
       if (p.targetType === 'concept' && !base.concepts.has(p.targetId)) continue;
-      if (p.targetType === 'workspace' && !base.workspaces.has(p.targetId)) continue;
-      items.set(p.id, { id: p.id, x: p.x, y: p.y, w: p.w, h: p.h, kind: p.targetType, targetId: p.targetId, variant: p.variant });
+      if ((p.targetType === 'workspace' || p.targetType === 'bench') && !base.workspaces.has(p.targetId)) continue;
+      items.set(p.id, { id: p.id, x: p.x, y: p.y, w: p.w, h: p.h, kind: p.targetType, targetId: p.targetId, variant: p.variant, ...(p.targetType === 'bench' ? { workspaceId: p.targetId } : {}) });
       if (p.targetType !== 'workspace') continue;
       for (const card of base.cardsByWorkspace.get(p.targetId) ?? []) {
         // A card that points at a trashed note is not drawn; the note is still in the trash.

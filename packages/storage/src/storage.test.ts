@@ -195,11 +195,14 @@ describe('migration to version 2 (T01)', () => {
     v1.close();
 
     const repo = await Repo.open(name);
-    expect(repo.db.verno).toBe(2);
+    // Rev.2.3 adds version 3; it too only adds tables, so a version 1 database opens untouched.
+    expect(repo.db.verno).toBe(3);
     expect(await repo.db.notes.get('n1')).toEqual(note);
     expect(await repo.db.relations.get('rel')).toEqual(relation);
     expect((await repo.db.drafts.get('main'))!.content).toBe('書きかけ');
     expect(await repo.db.placements.count()).toBe(0);
+    expect(await repo.db.craftRuns.count()).toBe(0);
+    expect(await repo.db.creativeRecipes.count()).toBe(0);
     repo.db.close();
 
     // Opening again is a no-op: nothing duplicated, nothing lost.
@@ -223,6 +226,20 @@ describe('placements in backups', () => {
     await b.db.placements.put({ ...placement, x: 999 });
     expect((await importBackup(b, zip)).placementsAdded).toBe(0);
     expect((await b.db.placements.get(placement.id))!.x).toBe(999);
+  });
+  it('carries crafts, own recipes and forms, keeping what this device already has (Rev.2.3)', async () => {
+    const a = await openRepo();
+    const recipe = { id: 'custom-r', version: 2, name: '感情を風景へ', description: '感情を場所に写す', example: '', avoid: '', transformation: '', constraints: [], outputForms: [], origin: 'human' as const, archivedAt: null };
+    await a.db.creativeRecipes.put(recipe);
+    await a.db.creativeForms.put({ id: 'custom-f', version: 1, name: '短歌', fields: [{ key: 'f1', label: '主題', hint: '' }], templates: [{ filename: 'TANKA.md', blockKeys: ['f1'] }], previewKey: 'f1', minimalStart: '一首', goLabel: '詠む' });
+    await a.db.craftRuns.put({ id: 'run', workspaceId: 'w', trigger: 'manual', input: { ingredients: [], recipe, form: null, intent: '', lockedBlocks: [] }, inputHash: 'h', directions: [], status: 'succeeded', proposals: [], modelId: null, promptVersion: 'craft-1', createdAt: 'x', completedAt: 'x' });
+    const zip = await exportBackup(a);
+    const b = await openRepo();
+    await b.db.creativeRecipes.put({ ...recipe, version: 5 });
+    await importBackup(b, zip);
+    expect(await b.db.craftRuns.get('run')).toBeTruthy();
+    expect((await b.db.creativeForms.get('custom-f'))!.goLabel).toBe('詠む');
+    expect((await b.db.creativeRecipes.get('custom-r'))!.version).toBe(5);
   });
 });
 

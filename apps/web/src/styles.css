@@ -1457,3 +1457,185 @@ details > summary {
   align-items: center;
   background: var(--bg);
 }
+
+/* Rev.2.3 bench: a surface in its workshop. Sizes are world units, scaled with the camera. */
+.bench {
+  position: absolute;
+  box-sizing: border-box;
+  padding: 24px 28px;
+  background: var(--surface);
+  border: 1px solid var(--zone-border);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+  font-size: 15px;
+  color: var(--fg);
+}
+.bench-head {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+}
+.bench-head h3 {
+  margin: 0;
+  font-size: 18px;
+}
+.bench-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.bench-label {
+  width: 100%;
+  font-size: 13px;
+  color: var(--muted);
+}
+.bench-hint {
+  width: 100%;
+  margin: 0;
+  font-size: 13px;
+  color: var(--sub);
+}
+.ingredients {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ingredient {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 300px;
+  border: 1px solid var(--line-strong);
+  padding: 2px 4px 2px 8px;
+  background: var(--surface);
+}
+.ingredient-name {
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 150px;
+}
+.ingredient-roles {
+  width: 104px;
+  font-size: 13px;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  padding: 1px 2px;
+}
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.choices button.chosen,
+.tabs button.chosen {
+  background: var(--dark);
+  color: #ffffff;
+  border-color: var(--dark);
+}
+.bench-intent {
+  width: 100%;
+  font-size: 14px;
+}
+.bench-actions .primary {
+  margin-left: auto;
+}
+.bench-results {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  min-height: 0;
+  flex: 1;
+}
+.run-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 4px 0;
+}
+.proposals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.proposal {
+  border: 1px solid var(--line);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.proposal.accepted {
+  border-color: var(--dark);
+}
+.proposal h4 {
+  margin: 0;
+  font-size: 16px;
+}
+.proposal-meta,
+.proposal-uses {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.proposal-core {
+  margin: 0;
+  font-size: 14px;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.proposal button {
+  align-self: flex-start;
+  margin-top: auto;
+}
+/* Panels opened from the bench lie over the screen at the right edge, like the other panels. */
+.craft-panel {
+  position: fixed;
+  right: 12px;
+  top: 56px;
+  z-index: 40;
+}
+.craft-panel.wide {
+  width: min(640px, calc(100vw - 24px));
+}
+.craft-panel textarea,
+.craft-panel input:not([type='checkbox']):not([type='radio']),
+.focus-creative textarea {
+  width: 100%;
+}
+.block {
+  border-left: 2px solid var(--line);
+  padding-left: 8px;
+  margin: 8px 0;
+}
+.block.locked {
+  border-left-color: var(--dark);
+}
+.block-text {
+  white-space: pre-wrap;
+  margin: 4px 0;
+}
+.attributes li {
+  margin: 2px 0;
+}
+.node-preview {
+  margin-top: 4px;
+  font-size: 13px;
+  border-left: 2px solid currentColor;
+  padding-left: 6px;
+}
+.node-preview-label {
+  display: block;
+  font-size: 11px;
+  opacity: 0.8;
+}

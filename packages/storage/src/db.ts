@@ -2,6 +2,10 @@ import Dexie, { type Table } from 'dexie';
 import type {
   AiCandidate,
   AiJob,
+  CraftRun,
+  CreativeForm,
+  CreativeProfile,
+  CreativeRecipe,
   NoteProfile,
   NoteVector,
   Placement,
@@ -54,6 +58,16 @@ export interface LayoutPoint {
   y: number;
 }
 
+/** Rev.2.3 08.5: explored, used, presented, opened, accepted, refused — kept apart from recall events. */
+export interface CreativeEvent {
+  id: string;
+  noteId: string | null;
+  kind: 'explored' | 'used' | 'presented' | 'opened' | 'accepted' | 'refused-set' | 'started';
+  /** A set key, run id or concept id the event belongs to. */
+  key: string | null;
+  at: string;
+}
+
 export interface SyncState {
   peerId: string;
   acknowledged: Record<string, number>;
@@ -89,6 +103,13 @@ export class ShioriDB extends Dexie {
   profiles!: Table<NoteProfile, string>;
   vectors!: Table<NoteVector, string>;
   jobs!: Table<AiJob, string>;
+  /** Rev.2.3, device-local and in backups: crafts and their proposals, user recipes and forms. */
+  craftRuns!: Table<CraftRun, string>;
+  creativeRecipes!: Table<CreativeRecipe, string>;
+  creativeForms!: Table<CreativeForm, string>;
+  /** Regenerable from the notes, like `profiles`; not backed up. */
+  creativeProfiles!: Table<CreativeProfile, string>;
+  creativeEvents!: Table<CreativeEvent, string>;
 
   constructor(name: string) {
     super(name);
@@ -122,6 +143,14 @@ export class ShioriDB extends Dexie {
       profiles: 'noteId',
       vectors: 'id, noteId, [kind+modelId]',
       jobs: 'id, &key, status, nextRunAt, noteId',
+    });
+    // Version 3 (Rev.2.3) again only adds tables.
+    this.version(3).stores({
+      craftRuns: 'id, workspaceId, status, createdAt',
+      creativeRecipes: 'id',
+      creativeForms: 'id',
+      creativeProfiles: 'noteId',
+      creativeEvents: 'id, noteId, kind, key, at',
     });
   }
 }

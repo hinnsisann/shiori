@@ -24,8 +24,8 @@ import type { AiAdapter, AiCandidate, AiJob, AiSettings, ConceptDraft, Note, Not
 import type { Repo } from '@shiori/storage';
 
 /** Errors that retrying cannot fix: wrong address, missing model (11.4 "blocked"). */
-class BlockedError extends Error {}
-class TransientError extends Error {}
+export class BlockedError extends Error {}
+export class TransientError extends Error {}
 
 /**
  * Local model server (Ollama). Only loopback addresses are used, so note text

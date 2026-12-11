@@ -3,6 +3,9 @@ import { useLocation, useNavigate } from 'react-router';
 import { Anchor, Ellipsis, Maximize, Minus, PencilRuler, Plus, Search, X } from 'lucide-react';
 import {
   HARBOR_PLACEMENT,
+  addIngredient,
+  placeBench,
+  uuid,
   MAX_ZOOM,
   MIN_ZOOM,
   WORKSHOP_SIZE,
@@ -45,6 +48,7 @@ import { chooseRecall, dismissEncounter, excludeFromRecall, markInView, markShow
 import type { Encounter } from '../app/recall';
 import { NOTE_CARD } from '../app/workspaceOps';
 import { draftConcept, startAiRunner } from '../ai/engine';
+import { recoverRuns, startDiscovery } from '../ai/creative';
 import { OceanContext } from './actions';
 import type { OceanActions } from './actions';
 import { CameraStore } from './cameraStore';
@@ -55,6 +59,8 @@ import { FocusConcept } from './FocusConcept';
 import { FocusNote } from './FocusNote';
 import { FocusWorkspace } from './FocusWorkspace';
 import { CardNode, ConceptNode, MemoryNode, WorkspaceLabel, ZoneHead } from './Nodes';
+import { CraftBench, craftOf } from './CraftBench';
+import { FocusCreative } from './FocusCreative';
 import type { NodeFlags } from './Nodes';
 import { CatalogPanel, SearchPanel, SettingsPanel, ViewsPanel, WorkspacesPanel } from './Overlays';
 import type { Panel } from './Overlays';
@@ -129,7 +135,7 @@ function dragSet(world: World, item: Item, selected: ReadonlySet<string>): Set<s
   const ids = new Set(base);
   for (const id of base) {
     const it = world.items.get(id);
-    if (it?.kind === 'workspace') for (const other of world.items.values()) if (other.kind === 'card' && other.workspaceId === it.targetId) ids.add(other.id);
+    if (it?.kind === 'workspace') for (const other of world.items.values()) if ((other.kind === 'card' || other.kind === 'bench') && other.workspaceId === it.targetId) ids.add(other.id);
     // The harbor carries the concepts lying in it.
     if (it?.kind === 'harbor') for (const other of world.items.values()) if (other.kind === 'concept' && inZone(it, other)) ids.add(other.id);
   }
@@ -422,6 +428,33 @@ export function Ocean() {
 
   // Local AI runs only while this tab is open and only when the user turned it on (AI-02).
   useEffect(() => startAiRunner(repo, settings.ai), [repo, settings.ai]);
+  useEffect(() => void recoverRuns(repo), [repo]);
+
+  // Rev.2.3 08.1: discovery only when allowed; nothing new is shown while typing, converting or moving.
+  const composing = useRef(false);
+  useEffect(() => {
+    const on = () => (composing.current = true);
+    const off = () => (composing.current = false);
+    window.addEventListener('compositionstart', on, true);
+    window.addEventListener('compositionend', off, true);
+    return () => {
+      window.removeEventListener('compositionstart', on, true);
+      window.removeEventListener('compositionend', off, true);
+    };
+  }, []);
+  const { creativeMode, discoveryPace, excludedNoteIds } = settings;
+  useEffect(
+    () =>
+      startDiscovery(
+        repo,
+        { ...settings, creativeMode, discoveryPace, excludedNoteIds },
+        () => composing.current || isTextTarget(document.activeElement) || store.moving || !!gesture.current,
+        (o) => o.kind === 'proposed' && notify(`AI からの提案：${o.message}`),
+      ),
+    // Only what discovery depends on restarts it; other settings change often.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [repo, settings.ai, creativeMode, discoveryPace, excludedNoteIds, store, notify],
+  );
 
   // "shown" is recorded once an offer has really been on screen for a second (11.7).
   useEffect(() => {
@@ -558,6 +591,8 @@ export function Ocean() {
       const anchor = workspaceAnchor(zone);
       const size = { w: NOTE_CARD.width, h: NOTE_CARD.height };
       const taken: Rect[] = cards.map((c) => workspaceNodeRect(anchor, c));
+      const bench = w.placements.get(`bench:${workspaceId}`);
+      if (bench) taken.push(bench);
       const content = { w: zone.w - ZONE_PAD * 2, h: zone.h - ZONE_HEAD - ZONE_PAD };
       const firstLayout = cards.length ? null : workshopLayout(fresh.length, NOTE_CARD, content);
       const grid = new SpatialGrid<Rect>(w.items.values());
@@ -599,6 +634,47 @@ export function Ocean() {
   );
 
   /**
+   * Rev.2.3 02 / 04.1: puts the bench in the workshop (once; it then keeps its place) and the
+   * given notes on it as materials, then shows the workshop. Notes themselves never move.
+   */
+  const openBench = useCallback(
+    async (workspaceId: string, noteIds: string[] = [], show = true) => {
+      const w = live.current.world;
+      let zone = (await repo.db.placements.get(`workspace:${workspaceId}`)) ?? null;
+      if (!zone || zone.variant !== 'workshop') return;
+      if (!(await repo.db.placements.get(`bench:${workspaceId}`))) {
+        const anchor = workspaceAnchor(zone);
+        const taken = [...w.cards.values()].filter((c) => c.workspaceId === workspaceId).map((c) => workspaceNodeRect(anchor, c));
+        const placed = placeBench(zone, taken, new SpatialGrid<Rect>(w.items.values()), workspaceId, new Date().toISOString());
+        if (!placed) {
+          notify('作業場の周りが空いていないため、作業台を置けませんでした。作業場を空いた所へドラッグしてから開いてください。', 'error');
+          return;
+        }
+        await repo.db.placements.bulkPut(placed.zone === zone ? [placed.bench] : [placed.zone, placed.bench]);
+        zone = placed.zone;
+      }
+      const ws = await repo.db.workspaces.get(workspaceId);
+      if (ws && noteIds.length) {
+        const craft = craftOf(ws);
+        let ingredients = craft.ingredients;
+        const at = new Date().toISOString();
+        for (const id of noteIds) {
+          const n = await repo.db.notes.get(id);
+          if (n && !n.deletedAt) ingredients = addIngredient(ingredients, { id: uuid(), source: { kind: 'memory', id, revisionId: n.rev }, roles: [], roleConfirmedByHuman: false, addedBy: 'human', createdAt: at });
+        }
+        await repo.put('workspace', { ...ws, craft: { ...craft, ingredients } });
+      }
+      // 02.1: the bench is worked at close range, so it is the bench that is framed.
+      const bench = await repo.db.placements.get(`bench:${workspaceId}`);
+      if (show && bench) {
+        setFocusId(null);
+        fitZone(bench);
+      }
+    },
+    [repo, notify, fitZone],
+  );
+
+  /**
    * Rev.2.2 07.2–07.3: a workshop of its own, next to the last one, with the first note in its
    * middle. No name or setting is asked for; the name comes from that note and can be changed.
    */
@@ -625,9 +701,8 @@ export function Ocean() {
       await repo.updateSettings({ lastWorkspaceId: workspace.id });
       setSelected(new Set([id]));
       if (noteIds.length) {
-        notify('作業場を作りました。置いたのは元の記憶への参照です（記憶は元の場所のまま）。');
-        fitZone(zone, true);
-        setFocusId(id);
+        await openBench(workspace.id, noteIds);
+        notify('作業場と作業台を用意し、選んだ記憶を材料にしました（記憶は元の場所のまま）。');
       } else {
         // 07.3-4: started from a new thought — the place to write opens in the middle of the workshop.
         fitZone(zone);
@@ -635,7 +710,7 @@ export function Ocean() {
         setComposer({ at: { x: zone.x, y: zone.y + ZONE_HEAD / 2 }, mode: 'explicit', workspaceId: workspace.id, autoFocus: true });
       }
     },
-    [repo, notify, viewCenter, fitZone, settings.lastWorkspaceId],
+    [repo, notify, viewCenter, fitZone, settings.lastWorkspaceId, openBench],
   );
 
   /** 11: a concept goes back to a workshop to be thought over — its own, or a new one from its sources. */
@@ -745,9 +820,10 @@ export function Ocean() {
         setComposer({ at: { x: zone.x, y: zone.y + ZONE_HEAD / 2 }, mode: 'explicit', workspaceId, autoFocus: true });
       },
       rethink: (id) => rethink(id).catch((e) => notify(describeStorageError(e), 'error')),
+      openBench: (id, ids) => openBench(id, ids).catch((e) => notify(describeStorageError(e), 'error')),
       growConcept: (ids, ai, workspaceId) => growConcept(ids, ai, workspaceId).catch((e) => notify(e instanceof Error ? e.message : String(e), 'error')),
     }),
-    [world, jumpTo, connect, disconnect, startLink, deleteWorkspace, undo, thinkHere, addToWorkspace, rethink, fitZone, growConcept, notify],
+    [world, jumpTo, connect, disconnect, startLink, deleteWorkspace, undo, thinkHere, addToWorkspace, rethink, fitZone, growConcept, notify, openBench],
   );
 
   const lastOffer = useRef(0);
@@ -1084,7 +1160,7 @@ export function Ocean() {
       const a = toWorld(store.cam, store.size, Math.min(g.x0, g.x1), Math.min(g.y0, g.y1));
       const b = toWorld(store.cam, store.size, Math.max(g.x0, g.x1), Math.max(g.y0, g.y1));
       const found = live.current.world.grid.query({ minX: a.x, minY: a.y, maxX: b.x, maxY: b.y }).filter((it) => {
-        if (isZone(it)) return false;
+        if (isZone(it) || it.kind === 'bench') return false;
         const r = rectBounds(it);
         return r.minX >= a.x && r.maxX <= b.x && r.minY >= a.y && r.maxY <= b.y;
       });
@@ -1280,6 +1356,10 @@ export function Ocean() {
             };
             return <ConceptNode key={id} item={it} concept={concept} readiness={conceptReadiness(concept, (n) => world.notes.has(n))} flags={flags(id)} onGo={onGo} />;
           }
+          if (it.kind === 'bench') {
+            const ws = world.workspaces.get(it.targetId);
+            return ws ? <CraftBench key={id} item={it} workspace={ws} /> : null;
+          }
           if (it.kind === 'harbor') return <ZoneHead key={id} item={it} title={HARBOR_TITLE} role={ZONE_ROLE.harbor} flags={flags(id)} />;
           if (it.kind === 'workspace') {
             const ws = world.workspaces.get(it.targetId);
@@ -1304,7 +1384,8 @@ export function Ocean() {
     if (workspace) focusPanel = <FocusWorkspace key={workspace.id} workspace={workspace} onClose={() => setFocusId(null)} />;
   } else if (focusItem?.kind === 'concept') {
     const concept = world.concepts.get(focusItem.targetId);
-    if (concept) focusPanel = <FocusConcept key={concept.id} concept={concept} startGo={goFor === concept.id} onClose={() => (setFocusId(null), setGoFor(null))} />;
+    const close = () => (setFocusId(null), setGoFor(null));
+    if (concept) focusPanel = concept.form ? <FocusCreative key={concept.id} concept={concept} startGo={goFor === concept.id} onClose={close} /> : <FocusConcept key={concept.id} concept={concept} startGo={goFor === concept.id} onClose={close} />;
   } else if (focusItem?.kind === 'card') {
     const card = world.cards.get(focusItem.targetId);
     const note = card?.refId ? world.notes.get(card.refId) : undefined;
