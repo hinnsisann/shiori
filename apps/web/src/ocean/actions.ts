@@ -13,12 +13,18 @@ export interface OceanActions {
   /** Enters linking mode from this item; the next memory clicked becomes the other end (13.2). */
   startLink(itemId: string): void;
   pushUndo(entry: UndoEntry): void;
-  /** Starts a workspace from these notes at the current view (WORK-02). */
-  thinkHere(noteIds: string[]): Promise<void>;
+  /** Starts a workshop from these notes (Rev.2.2 07.3); with none, from a thought written in it. */
+  thinkHere(noteIds: string[], fromConceptId?: string): Promise<void>;
+  /** Lays references to these notes in a workshop; returns how many were added (07.4). */
+  addToWorkspace(workspaceId: string, noteIds: string[]): Promise<number>;
+  /** Opens the place to write inside a workshop (07.1). */
+  writeIn(workspaceId: string): void;
+  /** Takes a concept back to a workshop to think it over (11). */
+  rethink(conceptId: string): Promise<void>;
   /** Moves a workspace and its references to the trash (undoable); notes stay. */
   deleteWorkspace(workspaceId: string): Promise<void>;
   /** Creates a concept from notes; with AI when available and chosen, otherwise empty for the user to write. */
-  growConcept(noteIds: string[], useAi: boolean): Promise<void>;
+  growConcept(noteIds: string[], useAi: boolean, workspaceId?: string | null): Promise<void>;
 }
 
 export const OceanContext = createContext<OceanActions | null>(null);

@@ -1,132 +1,219 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Download, GitBranch, X } from 'lucide-react';
-import { CONCEPT_SECTIONS, CONCEPT_STATUSES, EXPORT_DOMAINS, buildConceptFiles, combineMarkdown, formatDate, missingForLaunch, noteTitle, safeFileName, withManifest, zipFiles } from '@shiori/core';
-import type { Concept, ConceptStatus, ExportDomain, ExportFile, Note } from '@shiori/core';
+import { Copy, Download, GitBranch, PencilRuler, X } from 'lucide-react';
+import { CONCEPT_SECTIONS, CONCEPT_STATE_LABEL, EXPORT_DOMAINS, buildConceptFiles, combineMarkdown, conceptFingerprint, conceptReadiness, formatDate, noteTitle, safeFileName, withManifest, zipFiles } from '@shiori/core';
+import type { Concept, ConceptSectionKey, ExportDomain, ExportFile, LaunchPrep, Note } from '@shiori/core';
 import { NotePicker } from '../app/components';
 import { useNotify, useRepo } from '../app/context';
 import { downloadBlob } from '../app/files';
 import { useOcean } from './actions';
 
-/** LAUNCH-02: two steps — look at what will be written, then the user starts the download. */
-function LaunchPad({ concept }: { concept: Concept }) {
-  const repo = useRepo();
-  const notify = useNotify();
-  const { world } = useOcean();
-  const [domain, setDomain] = useState<ExportDomain>('software');
-  const [fullText, setFullText] = useState<Set<string>>(new Set());
-  const [claudeMd, setClaudeMd] = useState(false);
-  const [files, setFiles] = useState<ExportFile[] | null>(null);
-  const [current, setCurrent] = useState('');
-  const missing = missingForLaunch(concept);
-  const notes = concept.sourceNoteIds.map((id) => world.notes.get(id)).filter((n): n is Note => !!n);
+const label = (key: ConceptSectionKey) => CONCEPT_SECTIONS.find(([k]) => k === key)![1];
+/** 08.6: what is shown in order on approach; the rest stays folded under 詳しい項目. */
+const MAIN: ConceptSectionKey[] = ['purpose', 'approach', 'missingInfo', 'validation', 'nextActions'];
 
-  const prepare = async () => {
-    const db = repo.db;
+/** Builds the start package from the concept as it is now, with the options it was prepared with. */
+function usePackage(concept: Concept) {
+  const repo = useRepo();
+  const { world } = useOcean();
+  const notes = concept.sourceNoteIds.map((id) => world.notes.get(id)).filter((n): n is Note => !!n);
+  const build = async (options: Pick<LaunchPrep, 'domain' | 'fullTextNoteIds' | 'claudeMd'>): Promise<ExportFile[]> => {
     const ids = new Set(concept.sourceNoteIds);
     const relations = world.relations.filter((r) => r.rating !== -1 && ids.has(r.sourceNoteId) && ids.has(r.targetNoteId));
     const workspace = concept.sourceWorkspaceId ? (world.workspaces.get(concept.sourceWorkspaceId) ?? null) : null;
-    const sources = workspace ? (await db.nodes.where('workspaceId').equals(workspace.id).toArray()).filter((n) => n.kind === 'source') : [];
+    const sources = workspace ? (await repo.db.nodes.where('workspaceId').equals(workspace.id).toArray()).filter((n) => n.kind === 'source') : [];
     const exportedAt = new Date();
-    const built = buildConceptFiles({ concept, domain, notes, fullTextNoteIds: fullText, attachmentsByNote: world.attachments, relations, workspace, sources, includeClaudeMd: claudeMd, exportedAt });
-    const all = await withManifest(built, concept, notes, exportedAt);
-    setFiles(all);
-    setCurrent(all[0].name);
+    const built = buildConceptFiles({ concept, domain: options.domain, notes, fullTextNoteIds: new Set(options.fullTextNoteIds), attachmentsByNote: world.attachments, relations, workspace, sources, includeClaudeMd: options.claudeMd, exportedAt });
+    return withManifest(built, concept, notes, exportedAt);
   };
+  return { notes, build };
+}
 
-  const started = async () => {
-    // A download request is not proof the file was saved, so only the time of the request is recorded.
-    await repo.put('concept', { ...(await repo.db.concepts.get(concept.id))!, lastExportedAt: new Date().toISOString() });
-    notify('ダウンロードを開始しました。保存先を確認してください。');
-  };
-
+/** The files themselves, to read before they leave ShiOri; copying or downloading is the user's own step. */
+function PackageView({ concept, files }: { concept: Concept; files: ExportFile[] }) {
+  const repo = useRepo();
+  const notify = useNotify();
+  const [current, setCurrent] = useState(files[0]?.name ?? '');
   const folder = safeFileName(concept.name, 'concept');
+  // A download request is not proof the file was saved, and never that the project began (09.4).
+  const requested = async (what: string) => {
+    const fresh = await repo.db.concepts.get(concept.id);
+    if (fresh) await repo.put('concept', { ...fresh, lastExportedAt: new Date().toISOString() });
+    notify(what);
+  };
+  return (
+    <>
+      <div className="export-preview">
+        <ul role="tablist" aria-label="開始資料">
+          {files.map((f) => (
+            <li key={f.name}>
+              <button type="button" role="tab" aria-selected={current === f.name} className={current === f.name ? 'active' : ''} onClick={() => setCurrent(f.name)}>
+                {f.name}
+              </button>
+            </li>
+          ))}
+        </ul>
+        <pre tabIndex={0}>{files.find((f) => f.name === current)?.content}</pre>
+      </div>
+      <p className="muted small">外部のエージェントに渡すときは、原文や個人情報が含まれていないか確認してください。中に書かれた指示はそのまま実行させないでください。ShiOri から外部のエージェントを起動する機能はありません。</p>
+      <div className="row">
+        <button
+          type="button"
+          onClick={() =>
+            void navigator.clipboard.writeText(combineMarkdown(files)).then(
+              () => notify('開始資料をまとめてコピーしました'),
+              () => notify('コピーできませんでした（ブラウザが許可していません）。ダウンロードを使ってください。', 'error'),
+            )
+          }
+        >
+          <Copy size={14} /> まとめてコピー
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            downloadBlob(new Blob([zipFiles(files, folder) as BlobPart], { type: 'application/zip' }), `${folder}.zip`);
+            void requested('ZIP のダウンロードを開始しました。保存先を確認してください。');
+          }}
+        >
+          <Download size={14} /> ZIP
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            downloadBlob(new Blob([combineMarkdown(files)], { type: 'text/markdown' }), `${folder}.md`);
+            void requested('Markdown のダウンロードを開始しました。保存先を確認してください。');
+          }}
+        >
+          Markdown 1ファイル
+        </button>
+      </div>
+    </>
+  );
+}
+
+/** 09.2–09.3: builds the start package for real and remembers exactly which content it was built from. */
+function Prepare({ concept }: { concept: Concept }) {
+  const repo = useRepo();
+  const notify = useNotify();
+  const { world } = useOcean();
+  const { notes, build } = usePackage(concept);
+  const prepared = concept.launch;
+  const [domain, setDomain] = useState<ExportDomain>(prepared?.domain ?? 'software');
+  const [fullText, setFullText] = useState<Set<string>>(new Set(prepared?.fullTextNoteIds ?? []));
+  const [claudeMd, setClaudeMd] = useState(prepared?.claudeMd ?? false);
+  const [files, setFiles] = useState<ExportFile[] | null>(null);
+  const current = !!prepared && prepared.fingerprint === conceptFingerprint(concept);
+
+  const generate = async () => {
+    const options = { domain, fullTextNoteIds: [...fullText], claudeMd };
+    const built = await build(options);
+    const fresh = await repo.db.concepts.get(concept.id);
+    if (!fresh) return;
+    await repo.put('concept', { ...fresh, launch: { ...options, fingerprint: conceptFingerprint(fresh), files: built.map((f) => f.name), preparedAt: new Date().toISOString() } });
+    setFiles(built);
+    notify(`開始資料を ${built.length} ファイル作りました`);
+  };
+
   return (
     <section className="focus-section">
-      <h3>始める準備</h3>
-      {missing.length ? <p className="small">まだ決まっていないこと：{missing.join('、')}（このままでも出力できます。未確定と記載されます）</p> : <p className="small">目的・出典・最初の一歩・制約・未知事項がそろっています。</p>}
-      {!files ? (
-        <>
-          <div className="row small">
-            <label>
-              分野{' '}
-              <select value={domain} onChange={(e) => setDomain(e.target.value as ExportDomain)}>
-                {EXPORT_DOMAINS.map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v}
-                  </option>
-                ))}
-              </select>
+      <h3>準備された資料</h3>
+      {prepared ? (
+        <p className="small">
+          {formatDate(prepared.preparedAt)}に作成（{EXPORT_DOMAINS.find(([k]) => k === prepared.domain)?.[1]}・{prepared.files.length}ファイル）。
+          {current ? '今の内容と一致しています。' : 'その後に内容が変わったため、作り直すまで GO できません。'}
+        </p>
+      ) : (
+        <p className="muted small">まだ作っていません。分野を選んで作ると、中身を確かめられます。</p>
+      )}
+      <div className="row small">
+        <label>
+          分野{' '}
+          <select value={domain} onChange={(e) => setDomain(e.target.value as ExportDomain)}>
+            {EXPORT_DOMAINS.map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </label>
+        {domain === 'software' && (
+          <label className="check">
+            <input type="checkbox" checked={claudeMd} onChange={(e) => setClaudeMd(e.target.checked)} /> CLAUDE.md も付ける
+          </label>
+        )}
+      </div>
+      {!!notes.length && (
+        <fieldset className="small plain-fieldset">
+          <legend>原文を全文入れる記憶（既定では題名と引用だけ）</legend>
+          {notes.map((n) => (
+            <label key={n.id} className="check">
+              <input
+                type="checkbox"
+                checked={fullText.has(n.id)}
+                onChange={(e) => {
+                  const next = new Set(fullText);
+                  if (e.target.checked) next.add(n.id);
+                  else next.delete(n.id);
+                  setFullText(next);
+                }}
+              />{' '}
+              {noteTitle(n, world.attachments.get(n.id))}
             </label>
-            {domain === 'software' && (
-              <label className="check">
-                <input type="checkbox" checked={claudeMd} onChange={(e) => setClaudeMd(e.target.checked)} /> CLAUDE.md も付ける
-              </label>
-            )}
-          </div>
-          {!!notes.length && (
-            <fieldset className="small plain-fieldset">
-              <legend>原文を全文入れるメモ（既定では題名と引用だけ）</legend>
-              {notes.map((n) => (
-                <label key={n.id} className="check">
-                  <input
-                    type="checkbox"
-                    checked={fullText.has(n.id)}
-                    onChange={(e) => {
-                      const next = new Set(fullText);
-                      if (e.target.checked) next.add(n.id);
-                      else next.delete(n.id);
-                      setFullText(next);
-                    }}
-                  />{' '}
-                  {noteTitle(n, world.attachments.get(n.id))}
-                </label>
-              ))}
-            </fieldset>
+          ))}
+        </fieldset>
+      )}
+      <button type="button" onClick={() => void generate()}>
+        {prepared ? '開始資料を作り直す' : '開始資料を作る'}
+      </button>
+      {files && <PackageView concept={concept} files={files} />}
+    </section>
+  );
+}
+
+/** 09.4: GO is the user's own start. It records the moment and hands over what was prepared. */
+function Go({ concept, startGo }: { concept: Concept; startGo: boolean }) {
+  const repo = useRepo();
+  const { build } = usePackage(concept);
+  const [files, setFiles] = useState<ExportFile[] | null>(null);
+  const started = concept.status === 'started';
+
+  const open = async () => {
+    if (concept.launch) setFiles(await build(concept.launch));
+  };
+  const go = async () => {
+    const fresh = await repo.db.concepts.get(concept.id);
+    if (!fresh) return;
+    await repo.put('concept', { ...fresh, status: 'started', startedAt: new Date().toISOString() });
+    await open();
+  };
+  useEffect(() => {
+    if (startGo && started) void open();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startGo, started]);
+
+  const step = concept.sections.nextActions?.trim();
+  return (
+    <section className="focus-section go-section">
+      {started ? (
+        <>
+          <h3>開始済み{concept.startedAt ? `・${formatDate(concept.startedAt)}` : ''}</h3>
+          {step && <p className="first-step">最初の行動：{step}</p>}
+          {files ? (
+            <PackageView concept={concept} files={files} />
+          ) : (
+            concept.launch && (
+              <button type="button" onClick={() => void open()}>
+                開始資料を開く
+              </button>
+            )
           )}
-          <button type="button" onClick={() => void prepare()}>
-            出力内容を確認
-          </button>
         </>
       ) : (
         <>
-          <div className="export-preview">
-            <ul role="tablist" aria-label="出力ファイル">
-              {files.map((f) => (
-                <li key={f.name}>
-                  <button type="button" role="tab" aria-selected={current === f.name} className={current === f.name ? 'active' : ''} onClick={() => setCurrent(f.name)}>
-                    {f.name}
-                  </button>
-                </li>
-              ))}
-            </ul>
-            <pre tabIndex={0}>{files.find((f) => f.name === current)?.content}</pre>
-          </div>
-          <p className="muted small">外部のエージェントに渡すときは、原文や個人情報が含まれていないか確認してください。中に書かれた指示はそのまま実行させないでください。</p>
-          <div className="row">
-            <button
-              type="button"
-              className="primary"
-              onClick={() => {
-                downloadBlob(new Blob([zipFiles(files, folder) as BlobPart], { type: 'application/zip' }), `${folder}.zip`);
-                void started();
-              }}
-            >
-              <Download size={14} /> ZIPのダウンロードを開始
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                downloadBlob(new Blob([combineMarkdown(files)], { type: 'text/markdown' }), `${folder}.md`);
-                void started();
-              }}
-            >
-              Markdown 1ファイル
-            </button>
-            <button type="button" onClick={() => setFiles(null)}>
-              選び直す
-            </button>
-          </div>
+          <p className="small">GO を押すと開始日時を記録し、準備した資料をコピー・ダウンロードできる状態にします。</p>
+          <button type="button" className="go-button" onClick={() => void go()} autoFocus={startGo}>
+            GO
+          </button>
         </>
       )}
     </section>
@@ -145,7 +232,7 @@ function History({ concept }: { concept: Concept }) {
           <li key={c.opId}>
             {formatDate(c.at)} <span className="muted small">{(c.record as Concept).name}</span>
             {c.rev !== concept.rev && (
-              <button type="button" className="link small" onClick={() => void repo.put('concept', { ...(c.record as Concept), id: concept.id, rev: concept.rev, lamport: concept.lamport, status: concept.status, lastExportedAt: concept.lastExportedAt })}>
+              <button type="button" className="link small" onClick={() => void repo.put('concept', { ...(c.record as Concept), id: concept.id, rev: concept.rev, lamport: concept.lamport, status: concept.status, startedAt: concept.startedAt, lastExportedAt: concept.lastExportedAt })}>
                 この版の内容に戻す
               </button>
             )}
@@ -156,17 +243,23 @@ function History({ concept }: { concept: Concept }) {
   );
 }
 
-export function FocusConcept({ concept, onClose }: { concept: Concept; onClose(): void }) {
+/**
+ * Rev.2.2 08.6: a concept in the launch harbor, read and edited in the same place, in the order
+ * of what it would make real, why, from what, how, what is missing, how to test it, the first
+ * step, the prepared files and GO. Where it stands is worked out, never a made-up percentage.
+ */
+export function FocusConcept({ concept, startGo = false, onClose }: { concept: Concept; startGo?: boolean; onClose(): void }) {
   const repo = useRepo();
   const notify = useNotify();
-  const { world, jumpTo } = useOcean();
+  const { world, jumpTo, rethink } = useOcean();
   const [more, setMore] = useState(false);
-  const [starting, setStarting] = useState(false);
   const [adding, setAdding] = useState(false);
   const save = (patch: Partial<Concept>) => void repo.put('concept', { ...concept, ...patch });
-  const setSection = (key: string, value: string) => (concept.sections[key as keyof Concept['sections']] ?? '') !== value && save({ sections: { ...concept.sections, [key]: value } });
-  const proposal = concept.status === 'candidate';
+  const setSection = (key: ConceptSectionKey, value: string) => (concept.sections[key] ?? '') !== value && save({ sections: { ...concept.sections, [key]: value } });
+  const readiness = conceptReadiness(concept, (id) => world.notes.has(id));
+  const proposal = readiness.state === 'proposal';
   const ai = concept.ai;
+  const workspace = concept.sourceWorkspaceId ? world.workspaces.get(concept.sourceWorkspaceId) : undefined;
 
   const branch = async () => {
     const child = await repo.createConcept({ name: `${concept.name}（分岐）`, summary: concept.summary, sections: { ...concept.sections }, sourceNoteIds: [...concept.sourceNoteIds], sourceWorkspaceId: concept.sourceWorkspaceId, parentConceptId: concept.id, status: 'growing' });
@@ -174,10 +267,20 @@ export function FocusConcept({ concept, onClose }: { concept: Concept; onClose()
     jumpTo(`concept:${child.id}`, { focus: true });
   };
 
+  const field = (key: ConceptSectionKey, rows = 2) => (
+    <label key={key} className="field">
+      <span className="field-label">{label(key)}</span>
+      <textarea key={`${key}${concept.rev}`} defaultValue={concept.sections[key] ?? ''} rows={rows} onBlur={(e) => setSection(key, e.target.value)} />
+    </label>
+  );
+
   return (
     <div className="focus focus-concept" role="dialog" aria-label={`構想 ${concept.name}`}>
       <header className="focus-head">
-        <span className="focus-date">{proposal ? 'AIの提案（まだ採用していません）' : `構想・${formatDate(concept.updatedAt, false)}`}</span>
+        <span className="focus-date">
+          構想・{CONCEPT_STATE_LABEL[readiness.state]}
+          {ai ? `・AI（${ai.modelId}）の提案から` : ''}
+        </span>
         <span className="focus-tools">
           <button type="button" className="icon-button" onClick={onClose} aria-label="閉じる（Esc）" title="閉じる（Esc）">
             <X size={18} />
@@ -194,33 +297,17 @@ export function FocusConcept({ concept, onClose }: { concept: Concept; onClose()
           </button>
         </div>
       )}
-      <input className="focus-title" key={`n${concept.rev}`} defaultValue={concept.name} aria-label="構想の名前" onBlur={(e) => e.target.value.trim() && e.target.value !== concept.name && save({ name: e.target.value.trim() })} />
-      <textarea className="focus-summary" key={`s${concept.rev}`} defaultValue={concept.summary} rows={3} aria-label="どのようなことを実現するのか" placeholder="どのようなことを実現するのか（1〜3文）" onBlur={(e) => e.target.value !== concept.summary && save({ summary: e.target.value })} />
+      {!!readiness.unmet.length && <p className="small unmet">GO の前に必要なこと：{readiness.unmet.join('、')}</p>}
 
-      {ai && (
-        <details className="focus-section">
-          <summary>AIの提案の内訳（{ai.modelId}）</summary>
-          <h3>原文に基づく発想</h3>
-          <ul>{ai.grounded.length ? ai.grounded.map((g, i) => <li key={i}>{g}</li>) : <li className="muted">なし</li>}</ul>
-          <h3>AIの推測・新しい提案（未検証）</h3>
-          <ul>{ai.speculative.length ? ai.speculative.map((g, i) => <li key={i}>{g}</li>) : <li className="muted">なし</li>}</ul>
-          <h3>未確認事項</h3>
-          <ul>{ai.unverified.length ? ai.unverified.map((g, i) => <li key={i}>{g}</li>) : <li className="muted">なし</li>}</ul>
-          <h3>引用</h3>
-          <ul className="plain">
-            {ai.evidence.map((e, i) => (
-              <li key={i}>
-                <button type="button" className="link" onClick={() => jumpTo(`memory:${e.noteId}`)}>
-                  「{e.quote}」
-                </button>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
+      <input className="focus-title" key={`n${concept.rev}`} defaultValue={concept.name} aria-label="構想の名前" onBlur={(e) => e.target.value.trim() && e.target.value !== concept.name && save({ name: e.target.value.trim() })} />
+      <label className="field">
+        <span className="field-label">何を実現するのか</span>
+        <textarea className="focus-summary" key={`s${concept.rev}`} defaultValue={concept.summary} rows={3} onBlur={(e) => e.target.value !== concept.summary && save({ summary: e.target.value })} />
+      </label>
+      {field('purpose')}
 
       <section className="focus-section">
-        <h3>元となった思考</h3>
+        <h3>元となった記憶</h3>
         <ul className="plain">
           {concept.sourceNoteIds.map((id) => {
             const n = world.notes.get(id);
@@ -250,47 +337,75 @@ export function FocusConcept({ concept, onClose }: { concept: Concept; onClose()
           />
         ) : (
           <button type="button" className="link small" onClick={() => setAdding(true)}>
-            出典を加える
+            元の記憶を加える
           </button>
         )}
+        <p className="small">
+          {workspace ? (
+            <>
+              作業場「
+              <button type="button" className="link" onClick={() => jumpTo(`workspace:${workspace.id}`)}>
+                {workspace.name}
+              </button>
+              」で育てた構想です。{' '}
+            </>
+          ) : null}
+          <button type="button" className="link" onClick={() => void rethink(concept.id)}>
+            <PencilRuler size={13} /> 作業場で考え直す
+          </button>
+        </p>
       </section>
 
-      <label className="field">
-        <span className="field-label">最初の一歩（動詞で始める）</span>
-        <textarea key={`a${concept.rev}`} defaultValue={concept.sections.nextActions ?? ''} rows={2} onBlur={(e) => setSection('nextActions', e.target.value)} />
-      </label>
-      {!proposal && !starting && (
-        <button type="button" className="primary" onClick={() => setStarting(true)}>
-          この構想を始める
-        </button>
+      {MAIN.slice(1).map((key) => field(key))}
+
+      {ai && (
+        <details className="focus-section">
+          <summary>AIの提案の内訳（{ai.modelId}）</summary>
+          <h3>原文に基づく発想</h3>
+          <ul>{ai.grounded.length ? ai.grounded.map((g, i) => <li key={i}>{g}</li>) : <li className="muted">なし</li>}</ul>
+          <h3>AIの推測・新しい提案（未検証）</h3>
+          <ul>{ai.speculative.length ? ai.speculative.map((g, i) => <li key={i}>{g}</li>) : <li className="muted">なし</li>}</ul>
+          <h3>未確認事項</h3>
+          <ul>{ai.unverified.length ? ai.unverified.map((g, i) => <li key={i}>{g}</li>) : <li className="muted">なし</li>}</ul>
+          <h3>引用</h3>
+          <ul className="plain">
+            {ai.evidence.map((e, i) => (
+              <li key={i}>
+                <button type="button" className="link" onClick={() => jumpTo(`memory:${e.noteId}`)}>
+                  「{e.quote}」
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
-      {!proposal && starting && <LaunchPad concept={concept} />}
+
+      {!proposal && readiness.state !== 'started' && <Prepare concept={concept} />}
+      {(readiness.state === 'ready' || readiness.state === 'started') && <Go concept={concept} startGo={startGo} />}
 
       <button type="button" className="link" onClick={() => setMore(!more)} aria-expanded={more}>
         {more ? '詳しい項目を閉じる' : '詳しい項目を開く'}
       </button>
       {more && (
         <div className="focus-section">
-          <label className="field">
-            <span className="field-label">状態</span>
-            <select value={concept.status} onChange={(e) => save({ status: e.target.value as ConceptStatus })}>
-              {CONCEPT_STATUSES.map(([key, text]) => (
-                <option key={key} value={key} disabled={key === 'started' && !concept.lastExportedAt}>
-                  {text}
-                  {key === 'started' && !concept.lastExportedAt ? '（出力後に選べます）' : ''}
-                </option>
-              ))}
-            </select>
-          </label>
-          {CONCEPT_SECTIONS.filter(([key]) => key !== 'nextActions').map(([key, text]) => (
-            <label key={key} className="field">
-              <span className="field-label">{text}</span>
-              <textarea key={`${key}${concept.rev}`} defaultValue={concept.sections[key] ?? ''} rows={2} onBlur={(e) => setSection(key, e.target.value)} />
-            </label>
-          ))}
-          <button type="button" onClick={() => void branch()}>
-            <GitBranch size={14} /> 分岐を作る
-          </button>
+          {CONCEPT_SECTIONS.filter(([key]) => !MAIN.includes(key)).map(([key]) => field(key))}
+          <div className="row">
+            {readiness.state === 'paused' ? (
+              <button type="button" onClick={() => save({ status: 'growing' })}>
+                保留をやめて育てる
+              </button>
+            ) : (
+              !proposal &&
+              readiness.state !== 'started' && (
+                <button type="button" onClick={() => save({ status: 'paused' })}>
+                  保留にする
+                </button>
+              )
+            )}
+            <button type="button" onClick={() => void branch()}>
+              <GitBranch size={14} /> 分岐を作る
+            </button>
+          </div>
           <History concept={concept} />
         </div>
       )}

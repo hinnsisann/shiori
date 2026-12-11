@@ -21,6 +21,14 @@
   --danger: #222222;
   --mark: #e5e5e5;
   --read: 18px;
+  /* Rev.2.2 03.2 */
+  --zone-background: #f0f0f0;
+  --zone-border: #d6d6d6;
+  --zone-border-active: #a3a3a3;
+  --zone-title: #222222;
+  --zone-description: #737373;
+  --launch-action-background: #333333;
+  --launch-action-foreground: #ffffff;
   color-scheme: light;
 }
 
@@ -846,6 +854,63 @@ details > summary {
 .node-ref {
   border-left: 2px solid var(--edge);
 }
+.node-ref.focal {
+  border-left-color: var(--dark);
+  background: var(--surface);
+}
+
+/* Rev.2.2 zones: the ground and border are drawn on the canvas; only the title band is DOM. */
+.zone-head {
+  position: absolute;
+  padding: 28px 44px 0;
+  cursor: pointer;
+  border-radius: 6px 6px 0 0;
+}
+.zone-head:hover .zone-title,
+.zone-head.selected .zone-title {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.zone-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--zone-title);
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.zone-role {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--zone-description);
+}
+.go-button {
+  background: var(--launch-action-background);
+  color: var(--launch-action-foreground);
+  border: 1px solid var(--launch-action-foreground);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  padding: 4px 18px;
+}
+.node-concept .go-button {
+  margin-top: 6px;
+}
+.focus .go-button {
+  border-color: var(--launch-action-background);
+  font-size: 16px;
+  padding: 6px 28px;
+}
+.go-button:hover:not(:disabled) {
+  background: #000000;
+}
+.unmet {
+  border-left: 2px solid var(--edge);
+  padding-left: 8px;
+}
+.first-step {
+  font-weight: 600;
+}
 .node-card {
   border-left: 2px solid var(--line);
 }
@@ -898,6 +963,31 @@ details > summary {
   top: 10px;
   display: flex;
   gap: 4px;
+}
+/* 06.1: the name of an icon shows on hover and on keyboard focus alike. */
+[data-tip] {
+  position: relative;
+}
+[data-tip]:hover::after,
+[data-tip]:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  white-space: nowrap;
+  padding: 3px 8px;
+  font-size: 12px;
+  background: var(--dark);
+  color: #ffffff;
+  pointer-events: none;
+  z-index: 30;
+}
+.ocean-bottom [data-tip]:hover::after,
+.ocean-bottom [data-tip]:focus-visible::after {
+  top: auto;
+  bottom: calc(100% + 6px);
+  left: 0;
+  right: auto;
 }
 .ocean-bottom {
   position: absolute;

@@ -9,7 +9,8 @@ export interface ViewEntry {
 const HISTORY_LIMIT = 50;
 /** 08.4: 180–450 ms depending on how far the view travels on screen. */
 const ANIMATE_MIN_MS = 180;
-const ANIMATE_MAX_MS = 450;
+/** Rev.2.2 05.4: far moves take up to 600 ms; any input stops them. */
+const ANIMATE_MAX_MS = 600;
 
 /**
  * The camera lives outside React (WORLD-03): pans and zooms update the canvas

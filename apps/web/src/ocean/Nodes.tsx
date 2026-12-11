@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { EXCERPT_CHARS, formatDate, noteTitle } from '@shiori/core';
-import type { Attachment, Concept, Note, Workspace, WorkspaceNode } from '@shiori/core';
+import { CONCEPT_STATE_LABEL, EXCERPT_CHARS, ZONE_HEAD, formatDate, noteTitle } from '@shiori/core';
+import type { Attachment, Concept, Note, Readiness, Workspace, WorkspaceNode } from '@shiori/core';
 import { useBlobUrl, useRepo } from '../app/context';
 import { previewKind } from '../app/files';
 import type { Item } from './useWorld';
@@ -97,18 +97,39 @@ export const MemoryNode = memo(function MemoryNode({ item, note, files, flags }:
   );
 });
 
-export const ConceptNode = memo(function ConceptNode({ item, concept, flags }: { item: Item; concept: Concept; flags: NodeFlags }) {
+/** Rev.2.2 08.5: name, one line of what it is, where it stands, and GO only when it really is ready. */
+export function ConceptNode({ item, concept, readiness, flags, onGo }: { item: Item; concept: Concept; readiness: Readiness; flags: NodeFlags; onGo(): void }) {
   const step = concept.sections.nextActions?.split('\n')[0];
+  const proposal = readiness.state === 'proposal';
   return (
-    <div className={cls(`node node-concept${concept.status === 'candidate' ? ' proposal' : ''}`, flags)} style={box(item)} data-item={item.id} role="button" tabIndex={-1} aria-label={`構想 ${concept.name}`}>
-      <div className="node-date">{concept.status === 'candidate' ? '提案（未採用）' : '構想'}</div>
+    <div className={cls(`node node-concept${proposal ? ' proposal' : ''}`, flags)} style={box(item)} data-item={item.id} role="button" tabIndex={-1} aria-label={`構想 ${concept.name}（${CONCEPT_STATE_LABEL[readiness.state]}）`}>
+      <div className="node-date">{CONCEPT_STATE_LABEL[readiness.state]}</div>
       <div className="node-heading">{concept.name}</div>
-      {concept.summary && <div className="node-text">{concept.summary}</div>}
+      {concept.summary && <div className="node-text">{concept.summary.split('\n')[0]}</div>}
       {step && <div className="node-step">最初の一歩：{step}</div>}
+      {readiness.state === 'ready' && (
+        <button type="button" className="go-button ui" onClick={onGo} title="開始資料を確かめて、この構想を始める">
+          GO
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Rev.2.2 03: the title band of a zone. Only the band answers to the pointer; the rest of
+ * the zone is open ground, so dragging there moves the camera like anywhere else (03.1).
+ */
+export const ZoneHead = memo(function ZoneHead({ item, title, role, flags }: { item: Item; title: string; role: string; flags: NodeFlags }) {
+  return (
+    <div className={cls('zone-head', flags)} style={{ left: item.x - item.w / 2, top: item.y - item.h / 2, width: item.w, height: ZONE_HEAD }} data-item={item.id} role="button" tabIndex={-1} aria-label={`${title}（${role}）`}>
+      <div className="zone-title">{title}</div>
+      <div className="zone-role">{role}</div>
     </div>
   );
 });
 
+/** A workspace from before Rev.2.2 for the moment until it is given its zone. */
 export const WorkspaceLabel = memo(function WorkspaceLabel({ item, workspace, flags }: { item: Item; workspace: Workspace; flags: NodeFlags }) {
   return (
     <div className={cls('node node-workspace', flags)} style={box(item)} data-item={item.id} role="button" tabIndex={-1} aria-label={`作業場 ${workspace.name}`}>
@@ -124,9 +145,9 @@ export const CardNode = memo(function CardNode({ item, card, note, files, flags 
   if (card.kind === 'note' && note) {
     const text = note.body.trim();
     return (
-      <div className={cls('node node-ref', flags)} style={box(item)} data-item={item.id} role="button" tabIndex={-1} aria-label={`参照 ${noteTitle(note, files)}`}>
+      <div className={cls(`node node-ref${item.focal ? ' focal' : ''}`, flags)} style={box(item)} data-item={item.id} role="button" tabIndex={-1} aria-label={`${item.focal ? '中心の思考' : '参照'} ${noteTitle(note, files)}`}>
         <div className="node-date">
-          <span aria-hidden="true">↗</span> 参照・{formatDate(note.createdAt, false)}
+          <span aria-hidden="true">↗</span> {item.focal ? '中心の思考' : '参照'}・{formatDate(note.createdAt, false)}
         </div>
         {text ? <div className="node-text">{text.length > EXCERPT_CHARS ? `${text.slice(0, EXCERPT_CHARS)}…` : text}</div> : <span className="node-file">{noteTitle(note, files)}</span>}
       </div>

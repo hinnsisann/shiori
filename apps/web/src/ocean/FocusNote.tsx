@@ -406,11 +406,12 @@ function AroundThen({ note }: { note: Note }) {
 
 type Extra = 'history' | 'title' | 'revisit' | 'around' | 'connect' | null;
 
-export function FocusNote({ note, onClose }: { note: Note; onClose(): void }) {
+/** `itemId` is what was opened: the memory itself, or a reference card to it in a workshop. */
+export function FocusNote({ note, itemId, onClose }: { note: Note; itemId?: string; onClose(): void }) {
   const repo = useRepo();
   const notify = useNotify();
   const settings = useSettings();
-  const { world, connect, startLink, thinkHere, growConcept } = useOcean();
+  const { world, connect, startLink, thinkHere, addToWorkspace, growConcept } = useOcean();
   const editor = useNoteEditor(note);
   const [menu, setMenu] = useState(false);
   const [extra, setExtra] = useState<Extra>(null);
@@ -485,8 +486,13 @@ export function FocusNote({ note, onClose }: { note: Note; onClose(): void }) {
                   同じ頃の記憶
                 </button>
                 <button type="button" role="menuitem" onClick={() => run(() => thinkHere([note.id]))}>
-                  作業場に置く
+                  ここから考える（新しい作業場）
                 </button>
+                {[...world.workspaces.values()].map((w) => (
+                  <button key={w.id} type="button" role="menuitem" onClick={() => run(() => addToWorkspace(w.id, [note.id]).then((n) => notify(n ? `作業場「${w.name}」に参照を置きました` : 'すでに置かれています')))}>
+                    作業場「{w.name}」に置く
+                  </button>
+                ))}
                 <button type="button" role="menuitem" onClick={() => run(() => growConcept([note.id], false))}>
                   構想にする（自分で書く）
                 </button>
@@ -589,7 +595,7 @@ export function FocusNote({ note, onClose }: { note: Note; onClose(): void }) {
               void connect(note.id, other.id);
             }}
           />
-          <button type="button" className="link small" onClick={() => startLink(`memory:${note.id}`)}>
+          <button type="button" className="link small" onClick={() => startLink(itemId ?? `memory:${note.id}`)}>
             空間でつなげる（次にクリックした記憶とつながります）
           </button>
         </section>

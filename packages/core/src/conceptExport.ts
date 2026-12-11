@@ -1,6 +1,7 @@
 import { strToU8, zipSync } from 'fflate';
+import { hash32 } from './placement';
 import { formatDate, noteTitle, sha256Hex } from './text';
-import { CONCEPT_SECTIONS, CONCEPT_STATUSES } from './types';
+import { CONCEPT_SECTIONS } from './types';
 import type { Attachment, Concept, ConceptSectionKey, Note, Relation, Workspace, WorkspaceNode } from './types';
 
 export type ExportDomain = 'software' | 'research' | 'music' | 'other';
@@ -54,6 +55,58 @@ export function missingForLaunch(concept: Concept): string[] {
   return missing;
 }
 
+/** Rev.2.2 08.4: where a concept stands. Worked out from its content; only the user's choices are stored. */
+export type ConceptState = 'proposal' | 'developing' | 'preparing' | 'needs-input' | 'ready' | 'started' | 'paused' | 'dismissed';
+
+export const CONCEPT_STATE_LABEL: Record<ConceptState, string> = {
+  proposal: '提案（未採用）',
+  developing: '育成中',
+  preparing: '資料の準備待ち',
+  'needs-input': '判断・情報が必要',
+  ready: '開始できます',
+  started: '開始済み',
+  paused: '保留',
+  dismissed: '採用しない',
+};
+
+/** What the start package is built from; a prepared package stops counting once this changes. */
+export function conceptFingerprint(concept: Pick<Concept, 'name' | 'summary' | 'sections' | 'sourceNoteIds'>): string {
+  const sections = Object.entries(concept.sections)
+    .filter(([, v]) => v?.trim())
+    .sort(([a], [b]) => (a < b ? -1 : 1));
+  const text = JSON.stringify([concept.name, concept.summary, sections, concept.sourceNoteIds]);
+  return `${hash32(text).toString(36)}-${text.length.toString(36)}`;
+}
+
+export interface Readiness {
+  state: ConceptState;
+  /** 09.2 conditions not met yet, in the user's words; empty when ready. */
+  unmet: string[];
+}
+
+/**
+ * Rev.2.2 09.2: a concept is ready only when the user adopted it, its purpose, sources,
+ * way to realise or test it and first step are written, nothing essential is marked missing,
+ * and the start package was really built from exactly this content. Text an AI wrote
+ * counts only after the user adopted it; an AI draft alone is never ready.
+ */
+export function conceptReadiness(concept: Concept, hasNote: (id: string) => boolean): Readiness {
+  if (concept.deletedAt) return { state: 'dismissed', unmet: [] };
+  if (concept.status === 'candidate' || concept.status === 'discovered') return { state: 'proposal', unmet: ['採用するかの判断'] };
+  if (concept.status === 'started') return { state: 'started', unmet: [] };
+  if (concept.status === 'paused' || concept.status === 'archived') return { state: 'paused', unmet: [] };
+  const filled = (key: ConceptSectionKey) => !!concept.sections[key]?.trim();
+  const unmet: string[] = [];
+  if (!filled('purpose')) unmet.push('目的');
+  if (!concept.sourceNoteIds.some(hasNote)) unmet.push('参照できる元の記憶');
+  if (!filled('approach') && !filled('validation')) unmet.push('実現方法または検証方法');
+  if (!filled('nextActions')) unmet.push('最初の具体的な行動');
+  if (filled('missingInfo')) return { state: 'needs-input', unmet: ['開始に不足している情報への答え', ...unmet] };
+  if (unmet.length) return { state: 'developing', unmet };
+  if (concept.launch?.fingerprint !== conceptFingerprint(concept)) return { state: 'preparing', unmet: [concept.launch ? '内容が変わったので開始資料の作り直し' : '開始資料の生成'] };
+  return { state: 'ready', unmet: [] };
+}
+
 /**
  * LAUNCH-03/04: only what the user wrote, quotes from their notes and the
  * clearly separated AI proposals are exported. Empty parts say so instead of
@@ -61,7 +114,7 @@ export function missingForLaunch(concept: Concept): string[] {
  */
 export function buildConceptFiles(input: ConceptExportInput): ExportFile[] {
   const { concept, notes, attachmentsByNote, relations, workspace, sources, exportedAt, domain } = input;
-  const status = CONCEPT_STATUSES.find(([k]) => k === concept.status)?.[1] ?? concept.status;
+  const status = CONCEPT_STATE_LABEL[conceptReadiness(concept, (id) => notes.some((n) => n.id === id)).state];
   const stamp = formatDate(exportedAt.toISOString());
   const title = (n: Note) => noteTitle(n, attachmentsByNote.get(n.id));
   const ai = concept.ai;

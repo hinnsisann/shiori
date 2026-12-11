@@ -234,7 +234,7 @@ export function WorkspacesPanel({ onClose, onCreate }: { onClose(): void; onCrea
         ))}
       </ul>
       <button type="button" onClick={onCreate}>
-        今の場所に作業場を作る
+        新しい思考から作業場を作る
       </button>
       <h3 className="small">ゴミ箱の作業場</h3>
       <TrashedWorkspaces />

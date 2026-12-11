@@ -1,9 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { Ellipsis, Maximize, Minus, Plus, Search, X } from 'lucide-react';
+import { Anchor, Ellipsis, Maximize, Minus, PencilRuler, Plus, Search, X } from 'lucide-react';
 import {
+  HARBOR_PLACEMENT,
+  MAX_ZOOM,
   MIN_ZOOM,
+  WORKSHOP_SIZE,
+  ZONE_HEAD,
+  ZONE_PAD,
   boundsOf,
+  conceptReadiness,
+  growZone,
+  inZone,
+  newWorkshopSpot,
+  placeInHarbor,
+  spotInZone,
+  workshopLayout,
+  workspaceAnchor,
+  workspaceNodeRect,
   findFreeSpot,
   formatDate,
   fitCamera,
@@ -21,27 +35,26 @@ import {
   viewBounds,
   wheelPixels,
   wheelZoomFactor,
-  WORKSPACE_LABEL,
 } from '@shiori/core';
-import type { Camera, NodeVariant, Note, Placement, PlacementTarget, Point, Rect, Workspace, WorkspaceNode } from '@shiori/core';
+import type { Camera, NodeVariant, Note, Placement, PlacementTarget, Point, Rect, Workspace, WorkspaceEdge, WorkspaceNode } from '@shiori/core';
 import { describeStorageError, draftEntity } from '@shiori/storage';
 import { Logo } from '../app/components';
 import { inDemoSpace } from '../app/demo';
 import { useNotify, useRepo, useSettings } from '../app/context';
 import { chooseRecall, dismissEncounter, excludeFromRecall, markInView, markShown, noteFollowUp, setEncounters, takeEncounter, useEncounters } from '../app/recall';
 import type { Encounter } from '../app/recall';
-import { NOTE_CARD, addNotesToWorkspace } from '../app/workspaceOps';
+import { NOTE_CARD } from '../app/workspaceOps';
 import { draftConcept, startAiRunner } from '../ai/engine';
 import { OceanContext } from './actions';
 import type { OceanActions } from './actions';
 import { CameraStore } from './cameraStore';
 import { Composer } from './Composer';
-import { drawWorld, hitFar, initialLod, nextLod } from './draw';
+import { HARBOR_TITLE, ZONE_ROLE, drawWorld, hitFar, initialLod, isZone, nextLod } from './draw';
 import type { Lod } from './draw';
 import { FocusConcept } from './FocusConcept';
 import { FocusNote } from './FocusNote';
 import { FocusWorkspace } from './FocusWorkspace';
-import { CardNode, ConceptNode, MemoryNode, WorkspaceLabel } from './Nodes';
+import { CardNode, ConceptNode, MemoryNode, WorkspaceLabel, ZoneHead } from './Nodes';
 import type { NodeFlags } from './Nodes';
 import { CatalogPanel, SearchPanel, SettingsPanel, ViewsPanel, WorkspacesPanel } from './Overlays';
 import type { Panel } from './Overlays';
@@ -67,6 +80,10 @@ const FOCUS_MAX_ZOOM = 1.5;
 /** Width of the focus panel (styles.css .focus) and its distance from the thought. */
 const PANEL_PX = 560;
 const PANEL_GAP_PX = 16;
+/** Rev.2.2 05.3: room kept around a zone brought into view, clear of the top and bottom controls. */
+const ZONE_MARGIN_PX = { x: 48, y: 72 };
+/** Least width left for a zone beside its panel before the panel is allowed to cover it instead. */
+const ZONE_MIN_VIEW_PX = 560;
 
 /**
  * Where the capture field sits and how its notes are placed (Rev.2.1 07.2):
@@ -77,6 +94,8 @@ interface ComposerAt {
   at: Point;
   mode: 'explicit' | 'near' | 'free';
   nearId?: string;
+  /** Written inside a workshop (Rev.2.2 07.3): the note lives in the ocean and a reference is laid there. */
+  workspaceId?: string;
   autoFocus: boolean;
 }
 
@@ -110,8 +129,9 @@ function dragSet(world: World, item: Item, selected: ReadonlySet<string>): Set<s
   const ids = new Set(base);
   for (const id of base) {
     const it = world.items.get(id);
-    if (it?.kind !== 'workspace') continue;
-    for (const other of world.items.values()) if (other.kind === 'card' && other.workspaceId === it.targetId) ids.add(other.id);
+    if (it?.kind === 'workspace') for (const other of world.items.values()) if (other.kind === 'card' && other.workspaceId === it.targetId) ids.add(other.id);
+    // The harbor carries the concepts lying in it.
+    if (it?.kind === 'harbor') for (const other of world.items.values()) if (other.kind === 'concept' && inZone(it, other)) ids.add(other.id);
   }
   return ids;
 }
@@ -153,6 +173,8 @@ const HELP: [string, string][] = [
   ['クリック', '開く　Shift+クリックで複数選択、Shift+ドラッグで範囲選択'],
   ['＋／N', '新しい記憶（置き場所は ShiOri が決めます）　何もない所のダブルクリックならその場所に'],
   ['Ctrl+K', '探す'],
+  ['W／L', '作業場へ／構想・実行準備へ（右上のアイコンでも）'],
+  ['記憶を作業場へドラッグ', '作業場に参照を置く（記憶は元の場所のまま）'],
   ['Home', '最後に記録した辺りへ　0 で全体　Esc で前の視点'],
   ['＋／−／矢印', '拡大・縮小・移動'],
   ['記憶を開いて「つなげる」', '検索してつなげる。「空間でつなげる」なら次にクリックした記憶とつながる'],
@@ -189,7 +211,11 @@ export function Ocean() {
   const [linkFrom, setLinkFrom] = useState<Item | null>(null);
   const [band, setBand] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const [cameraReady, setCameraReady] = useState(false);
+  // GO pressed on a concept in the harbor: its panel opens at the start step (Rev.2.2 09.4).
+  const [goFor, setGoFor] = useState<string | null>(null);
 
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
   // Everything the canvas needs, read inside animation frames without re-rendering React.
   const live = useRef({ world, lod, selected, focusId, encounters, highlight, showAllLinks: settings.showAllLinks, linkFrom });
   const gesture = useRef<Gesture | null>(null);
@@ -212,7 +238,10 @@ export function Ocean() {
       }
       if (it.kind === 'concept') return w.concepts.get(it.targetId)?.name ?? '';
       if (it.kind === 'workspace') return w.workspaces.get(it.targetId)?.name ?? '';
-      return '';
+      if (it.kind === 'harbor') return HARBOR_TITLE;
+      const card = w.cards.get(it.targetId);
+      const n = card?.refId ? w.notes.get(card.refId) : undefined;
+      return n ? noteTitle(n, w.attachments.get(n.id)) : (card?.text ?? '');
     },
     [],
   );
@@ -261,8 +290,13 @@ export function Ocean() {
 
   /** Keeps a screen-space panel next to its world anchor, inside the window. */
   const anchorPanel = useCallback(
-    (el: HTMLDivElement | null, rect: { x: number; y: number; w: number; h: number } | null) => {
+    (el: HTMLDivElement | null, rect: Item | null) => {
       if (!el || !rect) return;
+      // A zone fills the view, so its panel keeps to the right edge instead of covering the middle.
+      if (isZone(rect)) {
+        el.style.transform = `translate(${Math.round(store.size.width - el.offsetWidth - 12)}px, 56px)`;
+        return;
+      }
       const { cam, size } = store;
       const a = toScreen(cam, size, rect.x - rect.w / 2, rect.y - rect.h / 2);
       const b = toScreen(cam, size, rect.x + rect.w / 2, rect.y + rect.h / 2);
@@ -369,7 +403,16 @@ export function Ocean() {
     let timer = 0;
     const off = store.subscribe(() => {
       clearTimeout(timer);
-      timer = window.setTimeout(() => void repo.setMeta('camera', store.cam), 600);
+      timer = window.setTimeout(() => {
+        const cam = store.cam;
+        void repo.setMeta('camera', cam);
+        // 07.8: where the user was inside a workshop, to come back to it as it was left.
+        const here = [...live.current.world.items.values()].find((it) => it.kind === 'workspace' && isZone(it) && inZone(it, { x: cam.cx, y: cam.cy }));
+        if (here && cam.z >= 0.25) {
+          void repo.setMeta(`workspaceCamera:${here.targetId}`, cam);
+          if (settingsRef.current.lastWorkspaceId !== here.targetId) void repo.updateSettings({ lastWorkspaceId: here.targetId });
+        }
+      }, 600);
     });
     return () => {
       off();
@@ -414,6 +457,20 @@ export function Ocean() {
 
   const viewCenter = useCallback(() => ({ x: store.cam.cx, y: store.cam.cy }), [store]);
 
+  /** Rev.2.2 05.3: the whole zone in view, leaving the right side free when its panel opens beside it. */
+  const fitZone = useCallback(
+    (zone: Rect, withPanel = false) => {
+      const { width, height } = store.size;
+      // On a narrow window the panel simply lies over the right part of the zone.
+      const side = withPanel && width - PANEL_PX - PANEL_GAP_PX >= ZONE_MIN_VIEW_PX ? PANEL_PX + PANEL_GAP_PX : 0;
+      const fit = Math.min((width - side - ZONE_MARGIN_PX.x * 2) / zone.w, (height - ZONE_MARGIN_PX.y * 2) / zone.h);
+      const z = Math.min(MAX_ZOOM, Math.max(store.minZoom, fit));
+      store.remember(live.current.focusId);
+      store.animateTo({ cx: zone.x + side / 2 / z, cy: zone.y, z });
+    },
+    [store],
+  );
+
   const jumpTo = useCallback(
     (id: string, options: { focus?: boolean; highlight?: boolean } = {}) => {
       const it = live.current.world.items.get(id);
@@ -422,6 +479,12 @@ export function Ocean() {
         return;
       }
       const focus = options.focus !== false;
+      if (isZone(it)) {
+        fitZone(it, focus && it.kind === 'workspace');
+        setSelected(new Set([id]));
+        if (focus && it.kind === 'workspace') setFocusId(id);
+        return;
+      }
       // 09.4: close enough to read, never so close that the text becomes huge.
       const z = Math.min(FOCUS_MAX_ZOOM, Math.max(store.cam.z, 1));
       // With a panel about to open, the thought and its panel are centred together, side by side.
@@ -434,7 +497,7 @@ export function Ocean() {
       setSelected(new Set([id]));
       if (focus) setFocusId(id);
     },
-    [store, notify],
+    [store, notify, fitZone],
   );
 
   const connect = useCallback(
@@ -478,34 +541,117 @@ export function Ocean() {
     [repo, undo, notify],
   );
 
-  const thinkHere = useCallback(
-    async (noteIds: string[]) => {
-      const name = window.prompt('作業場の名前', '無題の作業場');
-      if (name === null) return;
-      const workspace = draftEntity<Workspace>({ name: name.trim() || '無題の作業場', lastOpenedAt: new Date().toISOString(), deletedAt: null });
-      // The place is reserved first, at the current view, so it never lands on top of memories.
-      const columns = Math.max(1, Math.ceil(Math.sqrt(noteIds.length)));
-      const rows = Math.ceil(noteIds.length / columns);
-      const extent = { w: Math.max(WORKSPACE_LABEL.w, columns * (NOTE_CARD.width + 40)), h: WORKSPACE_LABEL.h + 24 + rows * (NOTE_CARD.height + 40) };
-      const spot = findFreeSpot(live.current.world.grid, viewCenter(), extent, `workspace:${workspace.id}`);
-      const anchor = { x: spot.x - extent.w / 2, y: spot.y - extent.h / 2 };
-      await repo.db.placements.put({ id: `workspace:${workspace.id}`, targetType: 'workspace', targetId: workspace.id, variant: 'workspace', ...WORKSPACE_LABEL, x: anchor.x + WORKSPACE_LABEL.w / 2, y: anchor.y + WORKSPACE_LABEL.h / 2, userMoved: false, updatedAt: new Date().toISOString() });
-      await repo.put('workspace', workspace);
-      await addNotesToWorkspace(repo, workspace.id, noteIds, WORKSPACE_LABEL.h + 24);
-      await repo.updateSettings({ lastWorkspaceId: workspace.id });
-      notify('作業場を作りました。置いたのは元の記憶への参照です。');
-      store.remember(live.current.focusId);
-      store.animateTo({ cx: spot.x, cy: spot.y, z: Math.max(store.cam.z, 0.8) });
-      setFocusId(null);
+  /**
+   * Rev.2.2 07.4: lays references to notes in a workshop, never the notes themselves. An empty
+   * workshop gets the first one in its middle; later ones take the next free cell, or `at` when
+   * that spot is free. The zone grows when full and says so when it cannot.
+   */
+  const addToWorkspace = useCallback(
+    async (workspaceId: string, noteIds: string[], at?: Point): Promise<number> => {
+      const w = live.current.world;
+      const start = w.placements.get(`workspace:${workspaceId}`);
+      if (!start || start.variant !== 'workshop') return 0;
+      let zone: Placement = start;
+      const cards = [...w.cards.values()].filter((c) => c.workspaceId === workspaceId);
+      const present = new Set(cards.filter((c) => c.kind === 'note').map((c) => c.refId));
+      const fresh = noteIds.filter((id) => !present.has(id));
+      const anchor = workspaceAnchor(zone);
+      const size = { w: NOTE_CARD.width, h: NOTE_CARD.height };
+      const taken: Rect[] = cards.map((c) => workspaceNodeRect(anchor, c));
+      const content = { w: zone.w - ZONE_PAD * 2, h: zone.h - ZONE_HEAD - ZONE_PAD };
+      const firstLayout = cards.length ? null : workshopLayout(fresh.length, NOTE_CARD, content);
+      const grid = new SpatialGrid<Rect>(w.items.values());
+      const own = (id: string) => w.items.get(id)?.workspaceId === workspaceId;
+      const nodes: WorkspaceNode[] = [];
+      let blocked = 0;
+      for (const [i, refId] of fresh.entries()) {
+        let spot: Point | null = firstLayout ? { x: anchor.x + firstLayout[i].x + size.w / 2, y: anchor.y + firstLayout[i].y + size.h / 2 } : null;
+        if (!spot && at && i === 0 && inZone(zone, at) && !new SpatialGrid(taken).collides(rectBounds({ ...at, ...size }, 24))) spot = at;
+        if (!spot) spot = spotInZone(zone, taken, size);
+        if (!spot) {
+          const grown = growZone(zone, grid, size, own);
+          if (grown) {
+            zone = { ...grown, updatedAt: new Date().toISOString() };
+            spot = spotInZone(zone, taken, size);
+          }
+        }
+        if (!spot) {
+          blocked++;
+          continue;
+        }
+        taken.push({ id: refId, ...spot, ...size });
+        nodes.push(draftEntity<WorkspaceNode>({ workspaceId, kind: 'note', refId, text: '', url: null, sourceType: null, x: spot.x - size.w / 2 - anchor.x, y: spot.y - size.h / 2 - anchor.y, ...NOTE_CARD }));
+      }
+      // Cards laid below the first layout's rows need the zone to reach them.
+      const bottom = Math.max(...taken.map((r) => r.y + r.h / 2), 0) + ZONE_PAD;
+      if (bottom > zone.y + zone.h / 2) {
+        const grown = growZone(zone, grid, { w: 0, h: bottom - (zone.y + zone.h / 2) }, own);
+        if (grown) zone = { ...grown, updatedAt: new Date().toISOString() };
+      }
+      if (zone !== start) await repo.db.placements.put(zone);
+      await repo.write(nodes.map((record) => ({ type: 'node' as const, record })));
+      const workspace = w.workspaces.get(workspaceId);
+      if (workspace && !workspace.focalNoteId && nodes[0]?.refId) await repo.put('workspace', { ...workspace, focalNoteId: nodes[0].refId });
+      if (blocked) notify(`この作業場は周りが空いていないため広げられず、${blocked}件は置けませんでした。近くに新しい作業場を作ることもできます。`, 'error');
+      return nodes.length;
     },
-    [repo, notify, store, viewCenter],
+    [repo, notify],
+  );
+
+  /**
+   * Rev.2.2 07.2–07.3: a workshop of its own, next to the last one, with the first note in its
+   * middle. No name or setting is asked for; the name comes from that note and can be changed.
+   */
+  const thinkHere = useCallback(
+    async (noteIds: string[], fromConceptId?: string) => {
+      const w = live.current.world;
+      const focal = noteIds[0] ? w.notes.get(noteIds[0]) : undefined;
+      const now = new Date().toISOString();
+      const workspace = draftEntity<Workspace>({ name: focal ? noteTitle(focal, w.attachments.get(focal.id)).slice(0, 40) : '新しい作業場', focalNoteId: focal?.id ?? null, lastOpenedAt: now, deletedAt: null });
+      const area = { w: WORKSHOP_SIZE.w - ZONE_PAD * 2, h: WORKSHOP_SIZE.h - ZONE_HEAD - ZONE_PAD };
+      const offsets = workshopLayout(noteIds.length, NOTE_CARD, area);
+      const size = { w: WORKSHOP_SIZE.w, h: Math.max(WORKSHOP_SIZE.h, Math.max(0, ...offsets.map((o) => o.y + NOTE_CARD.height)) + ZONE_HEAD + ZONE_PAD) };
+      const id = `workspace:${workspace.id}`;
+      const last = settings.lastWorkspaceId ? w.items.get(`workspace:${settings.lastWorkspaceId}`) : undefined;
+      const near = last && isZone(last) ? last : ([...w.items.values()].filter((it) => it.kind === 'workspace' && isZone(it)).at(-1) ?? null);
+      const zone: Placement = { id, targetType: 'workspace', targetId: workspace.id, variant: 'workshop', ...size, ...newWorkshopSpot(w.grid, size, id, near, w.home ?? viewCenter()), userMoved: false, updatedAt: now };
+      await repo.db.placements.put(zone);
+      await repo.put('workspace', workspace);
+      await repo.write(noteIds.map((refId, i) => ({ type: 'node' as const, record: draftEntity<WorkspaceNode>({ workspaceId: workspace.id, kind: 'note', refId, text: '', url: null, sourceType: null, ...offsets[i], ...NOTE_CARD }) })));
+      if (fromConceptId) {
+        const concept = await repo.db.concepts.get(fromConceptId);
+        if (concept) await repo.put('concept', { ...concept, sourceWorkspaceId: workspace.id });
+      }
+      await repo.updateSettings({ lastWorkspaceId: workspace.id });
+      setSelected(new Set([id]));
+      if (noteIds.length) {
+        notify('作業場を作りました。置いたのは元の記憶への参照です（記憶は元の場所のまま）。');
+        fitZone(zone, true);
+        setFocusId(id);
+      } else {
+        // 07.3-4: started from a new thought — the place to write opens in the middle of the workshop.
+        fitZone(zone);
+        setFocusId(null);
+        setComposer({ at: { x: zone.x, y: zone.y + ZONE_HEAD / 2 }, mode: 'explicit', workspaceId: workspace.id, autoFocus: true });
+      }
+    },
+    [repo, notify, viewCenter, fitZone, settings.lastWorkspaceId],
+  );
+
+  /** 11: a concept goes back to a workshop to be thought over — its own, or a new one from its sources. */
+  const rethink = useCallback(
+    async (conceptId: string) => {
+      const w = live.current.world;
+      const concept = w.concepts.get(conceptId);
+      if (!concept) return;
+      if (concept.sourceWorkspaceId && w.workspaces.has(concept.sourceWorkspaceId)) jumpTo(`workspace:${concept.sourceWorkspaceId}`);
+      else await thinkHere(concept.sourceNoteIds.filter((id) => w.notes.has(id)), concept.id);
+    },
+    [jumpTo, thinkHere],
   );
 
   const growConcept = useCallback(
-    async (noteIds: string[], useAi: boolean) => {
-      const w = live.current.world;
-      const sources = noteIds.map((id) => w.items.get(`memory:${id}`)).filter((it): it is Item => !!it);
-      const anchor = sources.length ? { x: sources.reduce((s, it) => s + it.x, 0) / sources.length, y: sources.reduce((s, it) => s + it.y, 0) / sources.length + 160 } : viewCenter();
+    async (noteIds: string[], useAi: boolean, workspaceId: string | null = null) => {
       let concept;
       if (useAi) {
         notify('ローカルAIが構想の案を作っています…');
@@ -515,14 +661,27 @@ export function Ocean() {
           summary: draft.summary,
           sections: draft.sections,
           sourceNoteIds: noteIds,
+          sourceWorkspaceId: workspaceId,
           status: 'candidate',
           origin: 'ai',
           ai: { grounded: draft.grounded, speculative: draft.speculative, unverified: draft.unverified, evidence: draft.evidence, modelId: settings.ai.llmModel, generatedAt: new Date().toISOString() },
         });
       } else {
-        concept = await repo.createConcept({ name: '新しい構想', sourceNoteIds: noteIds, status: 'growing' });
+        concept = await repo.createConcept({ name: '新しい構想', sourceNoteIds: noteIds, sourceWorkspaceId: workspaceId, status: 'growing' });
       }
-      const p = await place('concept', concept.id, 'concept', nodeSize('concept', concept.summary), anchor);
+      // Rev.2.2 08.3: every concept, from the AI or from the user, goes to the launch harbor.
+      const w = live.current.world;
+      const size = nodeSize('concept', `${concept.name}\n${concept.summary}`);
+      const harbor = w.placements.get(HARBOR_PLACEMENT);
+      let p: Placement;
+      if (harbor) {
+        const id = `concept:${concept.id}`;
+        const r = placeInHarbor(harbor, w.items.values(), new SpatialGrid<Rect>(w.items.values()), size, id);
+        if (r.harbor !== harbor) await repo.db.placements.put({ ...r.harbor, updatedAt: new Date().toISOString() });
+        p = { id, targetType: 'concept', targetId: concept.id, variant: 'concept', ...size, ...r.spot, userMoved: false, updatedAt: new Date().toISOString() };
+        await repo.db.placements.put(p);
+        if (r.outside) notify('構想・実行準備の場所の周りが空いていないため、そのすぐ外に置きました。', 'error');
+      } else p = await place('concept', concept.id, 'concept', size, viewCenter());
       store.remember(live.current.focusId);
       store.animateTo({ cx: p.x, cy: p.y, z: Math.max(store.cam.z, 1) });
       setSelected(new Set([p.id]));
@@ -553,6 +712,15 @@ export function Ocean() {
     const a = noteOfItem(w, from);
     const b = noteOfItem(w, target);
     cancelLink();
+    // 07.6: two things in the same workshop get a link of that workshop only, until the user carries it over.
+    if (from.kind === 'card' && target.kind === 'card' && from.workspaceId === target.workspaceId && from.id !== target.id) {
+      const edge = draftEntity<WorkspaceEdge>({ workspaceId: from.workspaceId!, sourceNodeId: from.targetId, targetNodeId: target.targetId, relationId: null, reason: '', origin: 'human' });
+      void repo.put('edge', edge).then(() => {
+        undo.push({ label: '作業場の中の接続', undo: () => repo.write([{ type: 'edge', id: edge.id, remove: true }]), redo: () => repo.put('edge', edge) });
+        notify('この作業場の中だけでつなげました。全体に反映するには作業場の欄から選べます（Ctrl+Zで取り消し）');
+      });
+      return;
+    }
     if (a && b && a !== b) void connect(a, b);
     else if (a !== b) notify('つなげられるのは記憶どうしです');
   };
@@ -567,10 +735,19 @@ export function Ocean() {
       startLink,
       deleteWorkspace,
       pushUndo: (entry) => undo.push(entry),
-      thinkHere: (ids) => thinkHere(ids).catch((e) => notify(describeStorageError(e), 'error')),
-      growConcept: (ids, ai) => growConcept(ids, ai).catch((e) => notify(e instanceof Error ? e.message : String(e), 'error')),
+      thinkHere: (ids, conceptId) => thinkHere(ids, conceptId).catch((e) => notify(describeStorageError(e), 'error')),
+      addToWorkspace: (id, ids) => addToWorkspace(id, ids).catch((e) => (notify(describeStorageError(e), 'error'), 0)),
+      writeIn: (workspaceId) => {
+        const zone = live.current.world.items.get(`workspace:${workspaceId}`);
+        if (!zone) return;
+        setFocusId(null);
+        fitZone(zone);
+        setComposer({ at: { x: zone.x, y: zone.y + ZONE_HEAD / 2 }, mode: 'explicit', workspaceId, autoFocus: true });
+      },
+      rethink: (id) => rethink(id).catch((e) => notify(describeStorageError(e), 'error')),
+      growConcept: (ids, ai, workspaceId) => growConcept(ids, ai, workspaceId).catch((e) => notify(e instanceof Error ? e.message : String(e), 'error')),
     }),
-    [world, jumpTo, connect, disconnect, startLink, deleteWorkspace, undo, thinkHere, growConcept, notify],
+    [world, jumpTo, connect, disconnect, startLink, deleteWorkspace, undo, thinkHere, addToWorkspace, rethink, fitZone, growConcept, notify],
   );
 
   const lastOffer = useRef(0);
@@ -695,6 +872,12 @@ export function Ocean() {
       if (box) grid.insert({ id: 'composer', x: from.at.x, y: from.at.y, w: box.offsetWidth / store.cam.z, h: box.offsetHeight / store.cam.z });
       const p = await place('memory', note.id, variant, size, anchor, grid);
       await repo.setMeta('home', { x: p.x, y: p.y });
+      // Written in a workshop: the note itself stays in the ocean, the workshop gets a reference where it was written.
+      if (from.workspaceId) {
+        await addToWorkspace(from.workspaceId, [note.id], from.at);
+        notify('作業場に置きました。記憶そのものは作業場の外の空間にあります。');
+        return;
+      }
       setHighlight(p.id);
       const s = toScreen(store.cam, store.size, p.x, p.y);
       const inView = s.x > 0 && s.y > 0 && s.x < store.size.width && s.y < store.size.height;
@@ -702,7 +885,7 @@ export function Ocean() {
       // 11.5: right after recording is one of the moments a past note may come back.
       window.setTimeout(() => void presentRecall(note), 600);
     },
-    [repo, place, store, notify, viewCenter, presentRecall],
+    [repo, place, store, notify, viewCenter, presentRecall, addToWorkspace],
   );
 
   /** A free spot in the current view for the capture field. */
@@ -875,7 +1058,12 @@ export function Ocean() {
         const el = layer.current?.querySelector<HTMLElement>(`[data-item="${CSS.escape(id)}"]`);
         if (el) el.style.translate = '';
       }
-      if (g.moved && moved && e.type === 'pointerup') {
+      const dropped = g.item.kind === 'memory' && moved && moved.ids.size === 1 ? { x: g.item.x + moved.dx, y: g.item.y + moved.dy } : null;
+      const workshop = dropped ? [...live.current.world.items.values()].find((it) => it.kind === 'workspace' && isZone(it) && inZone(it, dropped)) : undefined;
+      if (g.moved && moved && workshop && dropped && e.type === 'pointerup') {
+        // 07.4 / 04.3: dropping a memory on a workshop lays a reference there; the memory stays where it was.
+        void addToWorkspace(workshop.targetId, [g.item.targetId], dropped).then((n) => notify(n ? '作業場に参照を置きました（記憶は元の場所のまま）' : 'この記憶はすでに作業場にあります'));
+      } else if (g.moved && moved && e.type === 'pointerup') {
         void commitMove(moved.ids, moved.dx, moved.dy).catch((err) => notify(describeStorageError(err), 'error'));
       } else if (!g.moved && e.type === 'pointerup') {
         const id = g.item.id;
@@ -896,6 +1084,7 @@ export function Ocean() {
       const a = toWorld(store.cam, store.size, Math.min(g.x0, g.x1), Math.min(g.y0, g.y1));
       const b = toWorld(store.cam, store.size, Math.max(g.x0, g.x1), Math.max(g.y0, g.y1));
       const found = live.current.world.grid.query({ minX: a.x, minY: a.y, maxX: b.x, maxY: b.y }).filter((it) => {
+        if (isZone(it)) return false;
         const r = rectBounds(it);
         return r.minX >= a.x && r.maxX <= b.x && r.minY >= a.y && r.maxY <= b.y;
       });
@@ -921,6 +1110,30 @@ export function Ocean() {
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
   }, [store]);
+
+  /** Rev.2.2 06.2: back to the workshop last worked in, as it was left; else all workshops at once. */
+  const goWorkshops = useCallback(() => {
+    const w = live.current.world;
+    const last = settings.lastWorkspaceId ? w.items.get(`workspace:${settings.lastWorkspaceId}`) : undefined;
+    if (last && isZone(last)) {
+      void repo.getMeta<Camera>(`workspaceCamera:${last.targetId}`).then((cam) => {
+        if (cam && isCamera(cam) && inZone(last, { x: cam.cx, y: cam.cy })) {
+          store.remember(live.current.focusId);
+          store.animateTo(cam);
+        } else fitZone(last);
+      });
+      return;
+    }
+    const zones = [...w.items.values()].filter((it) => it.kind === 'workspace' && isZone(it));
+    if (!zones.length) return notify('まだ作業場がありません。記憶を選んで「ここから考える」から始められます。');
+    store.remember(live.current.focusId);
+    store.animateTo(fitCamera(boundsOf(zones), store.size));
+  }, [settings.lastWorkspaceId, repo, store, fitZone, notify]);
+
+  const goHarbor = useCallback(() => {
+    const harbor = live.current.world.items.get(HARBOR_PLACEMENT);
+    if (harbor) fitZone(harbor);
+  }, [fitZone]);
 
   const goHome = useCallback(() => {
     const home = live.current.world.home;
@@ -1000,7 +1213,9 @@ export function Ocean() {
       } else if (key.toLowerCase() === 'n') {
         e.preventDefault();
         openComposer();
-      } else if (key === 'Enter' && live.current.selected.size === 1) {
+      } else if (key.toLowerCase() === 'w') goWorkshops();
+      else if (key.toLowerCase() === 'l') goHarbor();
+      else if (key === 'Enter' && live.current.selected.size === 1) {
         const id = [...live.current.selected][0];
         const it = live.current.world.items.get(id);
         if (it) setFocusId(id);
@@ -1015,7 +1230,7 @@ export function Ocean() {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [escape, undo, notify, store, goHome, fitAll, openComposer]);
+  }, [escape, undo, notify, store, goHome, fitAll, openComposer, goWorkshops, goHarbor]);
 
   // Keeps the composer pinned to the spot it was opened at.
   useEffect(() => {
@@ -1024,8 +1239,14 @@ export function Ocean() {
       const el = composerBox.current;
       if (!el) return;
       const p = toScreen(store.cam, store.size, composer.at.x, composer.at.y);
-      const left = Math.max(12, Math.min(store.size.width - el.offsetWidth - 12, p.x - el.offsetWidth / 2));
-      const top = Math.max(56, Math.min(store.size.height - el.offsetHeight - 72, p.y - el.offsetHeight / 2));
+      let left = p.x - el.offsetWidth / 2;
+      let top = p.y - el.offsetHeight / 2;
+      // While in use it stays reachable on screen; left idle and empty it lies in the world like anything else.
+      const inUse = el.contains(document.activeElement) || !!el.querySelector('textarea')?.value;
+      if (inUse) {
+        left = Math.max(12, Math.min(store.size.width - el.offsetWidth - 12, left));
+        top = Math.max(56, Math.min(store.size.height - el.offsetHeight - 72, top));
+      }
       el.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
     };
     pin();
@@ -1052,11 +1273,18 @@ export function Ocean() {
           }
           if (it.kind === 'concept') {
             const concept = world.concepts.get(it.targetId);
-            return concept ? <ConceptNode key={id} item={it} concept={concept} flags={flags(id)} /> : null;
+            if (!concept) return null;
+            const onGo = () => {
+              setGoFor(concept.id);
+              jumpTo(id, { highlight: false });
+            };
+            return <ConceptNode key={id} item={it} concept={concept} readiness={conceptReadiness(concept, (n) => world.notes.has(n))} flags={flags(id)} onGo={onGo} />;
           }
+          if (it.kind === 'harbor') return <ZoneHead key={id} item={it} title={HARBOR_TITLE} role={ZONE_ROLE.harbor} flags={flags(id)} />;
           if (it.kind === 'workspace') {
             const ws = world.workspaces.get(it.targetId);
-            return ws ? <WorkspaceLabel key={id} item={it} workspace={ws} flags={flags(id)} /> : null;
+            if (!ws) return null;
+            return isZone(it) ? <ZoneHead key={id} item={it} title={ws.name} role={ZONE_ROLE.workshop} flags={flags(id)} /> : <WorkspaceLabel key={id} item={it} workspace={ws} flags={flags(id)} />;
           }
           const card = world.cards.get(it.targetId);
           if (!card) return null;
@@ -1076,7 +1304,7 @@ export function Ocean() {
     if (workspace) focusPanel = <FocusWorkspace key={workspace.id} workspace={workspace} onClose={() => setFocusId(null)} />;
   } else if (focusItem?.kind === 'concept') {
     const concept = world.concepts.get(focusItem.targetId);
-    if (concept) focusPanel = <FocusConcept key={concept.id} concept={concept} onClose={() => setFocusId(null)} />;
+    if (concept) focusPanel = <FocusConcept key={concept.id} concept={concept} startGo={goFor === concept.id} onClose={() => (setFocusId(null), setGoFor(null))} />;
   } else if (focusItem?.kind === 'card') {
     const card = world.cards.get(focusItem.targetId);
     const note = card?.refId ? world.notes.get(card.refId) : undefined;
@@ -1102,11 +1330,12 @@ export function Ocean() {
               参照を外す
             </button>
           </div>
-          <FocusNote key={note.id} note={note} onClose={() => setFocusId(null)} />
+          <FocusNote key={note.id} note={note} itemId={focusItem.id} onClose={() => setFocusId(null)} />
         </>
       );
   }
 
+  const single = selected.size === 1 ? world.items.get([...selected][0]) : undefined;
   const selectedNotes = [...selected].map((id) => world.items.get(id)).filter((it): it is Item => it?.kind === 'memory').map((it) => it.targetId);
 
   return (
@@ -1121,7 +1350,9 @@ export function Ocean() {
         onDoubleClick={(e) => {
           if (isUiTarget(e.target) || itemAt(e.target, local(e).x, local(e).y)) return;
           const p = local(e);
-          setComposer({ at: toWorld(store.cam, store.size, p.x, p.y), mode: 'explicit', autoFocus: true });
+          const at = toWorld(store.cam, store.size, p.x, p.y);
+          const workshop = [...live.current.world.items.values()].find((it) => it.kind === 'workspace' && isZone(it) && inZone(it, at));
+          setComposer({ at, mode: 'explicit', workspaceId: workshop?.targetId, autoFocus: true });
         }}
         onContextMenu={(e) => gesture.current && e.preventDefault()}
         // Focusing a field near the edge makes the browser scroll this clipped box; the world only moves with the camera.
@@ -1162,14 +1393,20 @@ export function Ocean() {
           )}
         </h1>
         <div className="ocean-top ui">
-          <button type="button" className="icon-button" onClick={() => setPanel('search')} title="探す（Ctrl+K）" aria-label="探す">
+          <button type="button" className="icon-button" onClick={() => setPanel('search')} data-tip="探す（Ctrl+K）" aria-label="探す">
             <Search size={18} />
           </button>
-          <button type="button" className="icon-button" onClick={() => fitAll(true)} title="全体を見る（0）" aria-label="全体を見る">
+          <button type="button" className="icon-button" onClick={goWorkshops} data-tip="作業場（W）" aria-label="作業場">
+            <PencilRuler size={18} />
+          </button>
+          <button type="button" className="icon-button" onClick={goHarbor} data-tip="構想・実行準備（L）" aria-label="構想・実行準備">
+            <Anchor size={18} />
+          </button>
+          <button type="button" className="icon-button" onClick={() => fitAll(true)} data-tip="全体を見る（0）" aria-label="全体を見る">
             <Maximize size={18} />
           </button>
           <span className="menu-anchor">
-            <button type="button" className="icon-button" onClick={() => setPanel(panel === 'menu' ? null : 'menu')} aria-expanded={panel === 'menu'} aria-haspopup="menu" title="メニュー" aria-label="メニュー">
+            <button type="button" className="icon-button" onClick={() => setPanel(panel === 'menu' ? null : 'menu')} aria-expanded={panel === 'menu'} aria-haspopup="menu" data-tip="その他" aria-label="その他">
               <Ellipsis size={18} />
             </button>
             {panel === 'menu' && (
@@ -1231,7 +1468,7 @@ export function Ocean() {
         {!!selected.size && !focusId && (
           <div className="selection-bar ui" role="toolbar" aria-label="選択した記憶">
             <span className="small">{selected.size}件を選択</span>
-            {selected.size === 1 && selectedNotes.length === 1 && (
+            {single && noteOfItem(world, single) && (
               <button type="button" onClick={() => startLink([...selected][0])}>
                 ここからつなげる
               </button>
@@ -1244,7 +1481,7 @@ export function Ocean() {
             {!!selectedNotes.length && (
               <>
                 <button type="button" onClick={() => void actions.thinkHere(selectedNotes)}>
-                  作業場を作る
+                  {selectedNotes.length === 1 ? 'ここから考える' : '作業場で考える'}
                 </button>
                 {!!world.workspaces.size && (
                   <select
@@ -1252,7 +1489,7 @@ export function Ocean() {
                     aria-label="既存の作業場に参照を置く"
                     onChange={(e) =>
                       e.target.value &&
-                      void addNotesToWorkspace(repo, e.target.value, selectedNotes).then((n) => {
+                      void addToWorkspace(e.target.value, selectedNotes).then((n) => {
                         notify(n ? `${n}件の参照を置きました（元の記憶は動きません）` : 'すでに置かれています');
                         jumpTo(`workspace:${e.target.value}`, { focus: false });
                       })
@@ -1283,7 +1520,7 @@ export function Ocean() {
         )}
 
         <div className="ocean-bottom ui">
-          <button type="button" className="new-memo" onClick={openComposer} title="新しい記憶（N／ダブルクリック）" aria-label="新しい記憶">
+          <button type="button" className="new-memo" onClick={openComposer} data-tip="記録（N／ダブルクリック）" aria-label="記録">
             <Plus size={22} />
           </button>
           <div className="zoom" role="group" aria-label="拡大縮小">
@@ -1312,7 +1549,7 @@ export function Ocean() {
             {focusPanel}
           </div>
         )}
-        {composer && (!focusId || composer.mode === 'near') && (
+        {composer && (!focusId || composer.mode === 'near' || composer.workspaceId) && (
           <div ref={composerBox} className="composer-box ui">
             <Composer key={`${composer.at.x},${composer.at.y}`} autoFocus={composer.autoFocus} onSaved={(note) => void saved(note, composer).catch((e) => notify(describeStorageError(e), 'error'))} onClose={() => setComposer(null)} />
           </div>

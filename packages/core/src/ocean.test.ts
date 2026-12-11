@@ -14,8 +14,6 @@ import {
   toWorld,
   viewBounds,
   wheelPixels,
-  workspaceAnchor,
-  workspaceNodeRect,
   zoomAt,
 } from './index';
 import type { Camera, Placement } from './index';
@@ -139,20 +137,6 @@ describe('placement (PLACE-01..04, T10)', () => {
     const relation = { sourceNoteId: 'a', targetNoteId: 'b', status: 'active' } as Relation;
     const [pa, pb] = placeMissing([], { ...emptyInput, notes: [a, b], relations: [relation] }, 'now');
     expect(Math.hypot(pa.x - pb.x, pa.y - pb.y)).toBeLessThan(500);
-  });
-
-  it('turns an old board into a place whose cards keep their arrangement and stay clear of notes', () => {
-    const workspace = { id: 'w', name: '板', deletedAt: null } as Workspace;
-    const cards = [
-      { id: 'c1', x: 0, y: 60, width: 240, height: 120 },
-      { id: 'c2', x: 400, y: 300, width: 240, height: 120 },
-    ] as WorkspaceNode[];
-    const notes = Array.from({ length: 30 }, (_, i) => note(`k${i}`, new Date(Date.UTC(2026, 0, 1) + i * 3600_000).toISOString()));
-    const added = placeMissing([], { ...emptyInput, notes, workspaces: [workspace], nodesByWorkspace: new Map([['w', cards]]) }, 'now');
-    const anchor = workspaceAnchor(added.find((p) => p.targetType === 'workspace')!);
-    const rects = cards.map((c) => workspaceNodeRect(anchor, c));
-    expect(rects[1].x - rects[0].x).toBe(400);
-    for (const p of added.filter((x) => x.targetType === 'memory')) for (const r of rects) expect(overlaps(rectBounds(p), rectBounds(r))).toBe(false);
   });
 });
 

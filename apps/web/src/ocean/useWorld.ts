@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { SpatialGrid, placeMissing, workspaceAnchor, workspaceNodeRect } from '@shiori/core';
+import { SpatialGrid, arrangeZones, placeMissing, workspaceAnchor, workspaceNodeRect } from '@shiori/core';
 import type { AiCandidate, Attachment, Bookmark, Concept, NodeVariant, Note, Placement, Point, Rect, Relation, Workspace, WorkspaceEdge, WorkspaceNode } from '@shiori/core';
 import { useNotify, useRepo } from '../app/context';
 
-export type ItemKind = 'memory' | 'concept' | 'workspace' | 'card';
+/** A workspace item is its whole workshop zone (Rev.2.2); 'harbor' is the launch harbor. */
+export type ItemKind = 'memory' | 'concept' | 'workspace' | 'card' | 'harbor';
 
 /** Anything drawn in the world, with its current world rectangle. */
 export interface Item extends Rect {
@@ -12,6 +13,8 @@ export interface Item extends Rect {
   targetId: string;
   variant: NodeVariant | 'card';
   workspaceId?: string;
+  /** A card holding the note its workshop was started from (Rev.2.2 07.5). */
+  focal?: boolean;
 }
 
 export interface World {
@@ -49,7 +52,9 @@ export function useWorld(): World {
   const bookmarkList = useLiveQuery(() => repo.db.bookmarks.toArray(), [repo]);
   const candidateList = useLiveQuery(() => repo.db.candidates.where('status').equals('candidate').toArray(), [repo]);
   const home = useLiveQuery(() => repo.getMeta<Point>('home'), [repo]);
-  const ready = !!(notes && attachmentList && placementList && relationList && conceptList && workspaceList && cardList && edgeList && bookmarkList && candidateList);
+  // Rev.2.2 15: set once the concepts that lay in the open were moved into the harbor.
+  const zonesMigrated = useLiveQuery(async () => (await repo.getMeta<boolean>('zones-v1')) ?? false, [repo]);
+  const ready = !!(notes && attachmentList && placementList && relationList && conceptList && workspaceList && cardList && edgeList && bookmarkList && candidateList) && zonesMigrated !== undefined;
 
   const base = useMemo(() => {
     const live = (notes ?? []).filter((n) => !n.deletedAt);
@@ -73,23 +78,30 @@ export function useWorld(): World {
   useEffect(() => {
     if (!ready || placing.current) return;
     const existing = placementList!;
-    const added = placeMissing(
-      existing,
-      { notes: base.live, attachmentsByNote: base.attachments, relations: base.relations, concepts: [...base.concepts.values()], workspaces: [...base.workspaces.values()], nodesByWorkspace: base.cardsByWorkspace },
-      new Date().toISOString(),
-      existing.length ? (home ?? { x: 0, y: 0 }) : undefined,
-    );
-    if (!added.length) return;
+    const input = { notes: base.live, attachmentsByNote: base.attachments, relations: base.relations, concepts: [...base.concepts.values()], workspaces: [...base.workspaces.values()], nodesByWorkspace: base.cardsByWorkspace };
+    const now = new Date().toISOString();
+    const added = placeMissing(existing, input, now, existing.length ? (home ?? { x: 0, y: 0 }) : undefined);
+    // Zones are laid out once every memory has its place, so they find free ground around them.
+    const zones = added.length ? { put: [], shiftCards: [] } : arrangeZones(existing, input, now, home ?? { x: 0, y: 0 }, !zonesMigrated);
+    if (!added.length && !zones.put.length && !zones.shiftCards.length && zonesMigrated) return;
     placing.current = true;
-    // Only positions still missing are written: one placed by a user action meanwhile wins.
-    void repo.db
-      .transaction('rw', repo.db.placements, async () => {
-        const present = await repo.db.placements.bulkGet(added.map((p) => p.id));
-        await repo.db.placements.bulkAdd(added.filter((_, i) => !present[i]));
-      })
+    const known = new Map(existing.map((p) => [p.id, p.updatedAt]));
+    void (async () => {
+      // Only what nobody changed meanwhile is written: a position set by a user action wins.
+      await repo.db.transaction('rw', repo.db.placements, async () => {
+        const writes = [...added, ...zones.put];
+        const present = await repo.db.placements.bulkGet(writes.map((p) => p.id));
+        await repo.db.placements.bulkPut(writes.filter((p, i) => present[i]?.updatedAt === known.get(p.id)));
+      });
+      for (const { workspaceId, dx, dy } of zones.shiftCards) {
+        const cards = await repo.db.nodes.where('workspaceId').equals(workspaceId).toArray();
+        await repo.write(cards.map((c) => ({ type: 'node' as const, record: { ...c, x: c.x + dx, y: c.y + dy } })));
+      }
+      if (!added.length && !zonesMigrated) await repo.setMeta('zones-v1', true);
+    })()
       .catch((e: unknown) => notify(`配置を保存できませんでした（${e instanceof Error ? e.message : String(e)}）`, 'error'))
       .finally(() => (placing.current = false));
-  }, [ready, base, placementList, home, repo, notify]);
+  }, [ready, base, placementList, home, zonesMigrated, repo, notify]);
 
   return useMemo(() => {
     const placements = new Map((placementList ?? []).map((p) => [p.id, p]));
@@ -103,7 +115,8 @@ export function useWorld(): World {
       for (const card of base.cardsByWorkspace.get(p.targetId) ?? []) {
         // A card that points at a trashed note is not drawn; the note is still in the trash.
         if (card.kind === 'note' && !base.notes.has(card.refId ?? '')) continue;
-        items.set(itemId('card', card.id), { ...workspaceNodeRect(workspaceAnchor(p), card), kind: 'card', targetId: card.id, variant: 'card', workspaceId: p.targetId });
+        const focal = !!card.refId && base.workspaces.get(p.targetId)?.focalNoteId === card.refId;
+        items.set(itemId('card', card.id), { ...workspaceNodeRect(workspaceAnchor(p), card), kind: 'card', targetId: card.id, variant: 'card', workspaceId: p.targetId, focal });
       }
     }
     const degree = new Map<string, number>();

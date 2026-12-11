@@ -1,3 +1,4 @@
+import type { ExportDomain } from './conceptExport';
 import type { AiSettings } from './ai';
 
 export const SCHEMA_VERSION = 1;
@@ -48,6 +49,8 @@ export interface Category extends Versioned {
 
 export interface Workspace extends Versioned {
   name: string;
+  /** Rev.2.2 07.5: the note the workshop was started from, laid in its middle. */
+  focalNoteId?: string | null;
   lastOpenedAt: Iso | null;
   deletedAt: Iso | null;
 }
@@ -136,7 +139,7 @@ export interface Feedback extends Versioned {
 }
 
 export const CONCEPT_SECTIONS = [
-  ['purpose', '目的'],
+  ['purpose', '目的（なぜ実現するのか）'],
   ['background', '背景'],
   ['problem', '解決しようとする課題'],
   ['rationale', '組み合わせた理由'],
@@ -146,7 +149,7 @@ export const CONCEPT_SECTIONS = [
   ['approach', '実現方法の仮説'],
   ['constraints', '制約'],
   ['risks', 'リスク'],
-  ['missingInfo', '不足している情報'],
+  ['missingInfo', '開始に不足している情報'],
   ['openQuestions', '未解決事項'],
   ['hypotheses', '仮説'],
   ['mvp', '最小実現案'],
@@ -162,6 +165,7 @@ export const CONCEPT_STATUSES = [
   ['growing', '育成中'],
   ['ready', '開始準備完了'],
   ['started', '開始済み'],
+  ['paused', '保留'],
   ['archived', '保管'],
 ] as const;
 export type ConceptStatus = (typeof CONCEPT_STATUSES)[number][0];
@@ -179,6 +183,20 @@ export interface Concept extends Versioned {
   deletedAt: Iso | null;
   /** Kept apart from the user's text when an AI proposed the concept (INC-04). */
   ai?: ConceptAiNotes;
+  /** Rev.2.2 09.2: the start package as last prepared; it counts only while the concept still matches it. */
+  launch?: LaunchPrep | null;
+  /** Rev.2.2 09.4: when the user pressed GO. A download alone never sets it. */
+  startedAt?: Iso | null;
+}
+
+export interface LaunchPrep {
+  /** `conceptFingerprint` of the content the files were built from. */
+  fingerprint: string;
+  domain: ExportDomain;
+  files: string[];
+  fullTextNoteIds: string[];
+  claudeMd: boolean;
+  preparedAt: Iso;
 }
 
 export interface ConceptAiNotes {

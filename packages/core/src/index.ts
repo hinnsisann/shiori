@@ -7,3 +7,4 @@ export * from './placement';
 export * from './recall';
 export * from './conceptExport';
 export * from './ai';
+export * from './zones';

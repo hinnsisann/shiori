@@ -1,4 +1,4 @@
-import { toScreen } from '@shiori/core';
+import { ZONE_HEAD, toScreen } from '@shiori/core';
 import type { Camera, Point, Size } from '@shiori/core';
 import type { Item, World } from './useWorld';
 
@@ -23,6 +23,15 @@ const LINE = '#c4c4c4';
 const DARK = '#444444';
 const BG = '#fafafa';
 const FONT = '"Hiragino Sans", "Yu Gothic UI", Meiryo, system-ui, sans-serif';
+// Rev.2.2 03.2: a zone is told apart by a slightly darker ground, a thin border and its title.
+const ZONE_BG = '#f0f0f0';
+const ZONE_BORDER = '#d6d6d6';
+const ZONE_BORDER_ACTIVE = '#a3a3a3';
+const ZONE_DESCRIPTION = '#737373';
+
+export const isZone = (it: Item) => it.kind === 'harbor' || (it.kind === 'workspace' && it.variant === 'workshop');
+export const ZONE_ROLE = { workshop: '記憶を集め、つなげて、考えを深める場所', harbor: '構想を整え、開始資料を準備して、GO を出す場所' };
+export const HARBOR_TITLE = '構想・実行準備';
 
 /** Screen radius of a memory dot: isolated 3 px, up to 12 px by real connections (SYN-H03). */
 export function dotRadius(degree: number, lod: Lod): number {
@@ -77,6 +86,8 @@ export function drawWorld(ctx: CanvasRenderingContext2D, state: DrawState) {
   ctx.clearRect(0, 0, size.width, size.height);
   const item = (kind: 'memory' | 'concept', id: string) => world.items.get(`${kind}:${id}`);
   const near = new Set<string>([...state.selected, ...(state.focusId ? [state.focusId] : [])]);
+
+  drawZones(ctx, state);
 
   // Links sit under everything else (LOD-04). Lines are tested by their own bounds, not only their ends.
   ctx.lineWidth = 1;
@@ -175,18 +186,57 @@ export function drawWorld(ctx: CanvasRenderingContext2D, state: DrawState) {
   }
 }
 
+/**
+ * Zones lie under everything (13.1–13.4): ground, border and, until the DOM takes over at the
+ * near level, their title and role. Far away they stay landmarks even when only a few pixels big.
+ */
+function drawZones(ctx: CanvasRenderingContext2D, state: DrawState) {
+  const { cam, size, lod } = state;
+  for (const it of state.visible) {
+    if (!isZone(it)) continue;
+    const a = toScreen(cam, size, it.x - it.w / 2, it.y - it.h / 2);
+    const w = it.w * cam.z;
+    const h = it.h * cam.z;
+    const active = state.selected.has(it.id) || state.focusId === it.id || (Math.abs(cam.cx - it.x) <= it.w / 2 && Math.abs(cam.cy - it.y) <= it.h / 2);
+    ctx.fillStyle = ZONE_BG;
+    ctx.strokeStyle = active ? ZONE_BORDER_ACTIVE : ZONE_BORDER;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(a.x + 0.5, a.y + 0.5, w, h, Math.max(1, 6 * cam.z));
+    ctx.fill();
+    ctx.stroke();
+    if (lod === 2) continue;
+    const title = it.kind === 'harbor' ? HARBOR_TITLE : state.labelFor(it);
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = INK;
+    const px = Math.max(13, Math.min(24, 24 * cam.z * 2));
+    ctx.font = `600 ${px}px ${FONT}`;
+    const inset = Math.min(12, w / 10);
+    // Too small to hold its title: the title sits just above it.
+    const fits = ctx.measureText(title).width + inset * 2 <= w && px + inset * 2 <= Math.max(h, ZONE_HEAD * cam.z);
+    ctx.fillText(title, a.x + (fits ? inset : 0), fits ? a.y + inset : a.y - px - 4);
+    if (lod === 1 && fits) {
+      ctx.font = `13px ${FONT}`;
+      ctx.fillStyle = ZONE_DESCRIPTION;
+      ctx.fillText(it.kind === 'harbor' ? ZONE_ROLE.harbor : ZONE_ROLE.workshop, a.x + inset, a.y + inset + px + 6);
+    }
+  }
+  ctx.textBaseline = 'middle';
+}
+
 /** Far view: real notes as marks whose shape says what they are (P07: not colour alone). */
 function drawFar(ctx: CanvasRenderingContext2D, state: DrawState) {
   const { world, cam, size, lod } = state;
   const labels: { item: Item; p: Point; r: number; priority: number }[] = [];
   for (const it of state.visible) {
-    if (it.kind === 'card') continue;
+    if (isZone(it)) continue;
     const p = toScreen(cam, size, it.x, it.y);
     if (it.kind === 'workspace') {
       labels.push({ item: it, p, r: 0, priority: 3 });
       continue;
     }
-    const degree = it.kind === 'memory' ? (world.degree.get(it.targetId) ?? 0) : 4;
+    const focal = it.kind === 'card' && it.focal;
+    const degree = it.kind === 'memory' ? (world.degree.get(it.targetId) ?? 0) : focal ? 6 : 4;
     const r = dotRadius(degree, lod);
     const selected = state.selected.has(it.id) || state.focusId === it.id;
     ctx.fillStyle = it.kind === 'concept' ? INK : selected ? INK : DARK;
@@ -217,7 +267,7 @@ function drawFar(ctx: CanvasRenderingContext2D, state: DrawState) {
       ctx.stroke();
     }
     const bookmarked = it.kind === 'memory' && world.bookmarks.has(it.targetId);
-    const priority = selected ? 5 : bookmarked ? 4 : state.recall.has(it.id) ? 4 : it.kind === 'concept' ? 3 : Math.min(2.9, degree / 4);
+    const priority = selected ? 5 : bookmarked ? 4 : state.recall.has(it.id) ? 4 : it.kind === 'concept' || focal ? 3 : Math.min(2.9, degree / 4);
     // Far away only a few names are shown; nearer, every name that fits.
     if (lod === 1 || priority >= 3 || degree >= 4) labels.push({ item: it, p, r, priority });
   }
@@ -249,11 +299,16 @@ function drawFar(ctx: CanvasRenderingContext2D, state: DrawState) {
   }
 }
 
-/** The far-view mark under a screen point; dense spots return every mark around it. */
+/** The far-view mark under a screen point; dense spots return every mark around it. A zone answers only on its title band. */
 export function hitFar(state: Pick<DrawState, 'world' | 'cam' | 'size' | 'lod' | 'visible'>, sx: number, sy: number): Item[] {
   const hits: { item: Item; d: number }[] = [];
   for (const it of state.visible) {
-    if (it.kind === 'card') continue;
+    if (isZone(it)) {
+      const a = toScreen(state.cam, state.size, it.x - it.w / 2, it.y - it.h / 2);
+      const band = Math.max(28, ZONE_HEAD * state.cam.z);
+      if (sx >= a.x && sx <= a.x + it.w * state.cam.z && sy >= a.y - 28 && sy <= a.y + band) hits.push({ item: it, d: 30 });
+      continue;
+    }
     const p = toScreen(state.cam, state.size, it.x, it.y);
     const d = Math.hypot(p.x - sx, p.y - sy);
     // At least a 24 px target even for a 3 px dot (LOD-03).

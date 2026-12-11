@@ -7,10 +7,10 @@ import { bigrams, jaccard } from './ai';
  * PLACE-01..05: every note, concept and workspace label has one lasting world
  * position. Positions are chosen once and only change when the user drags.
  */
-export type PlacementTarget = 'memory' | 'concept' | 'workspace';
+export type PlacementTarget = 'memory' | 'concept' | 'workspace' | 'harbor';
 
 /** What a node shows, which decides its base size and far-view mark. */
-export type NodeVariant = 'text' | 'long' | 'image' | 'audio' | 'file' | 'concept' | 'workspace';
+export type NodeVariant = 'text' | 'long' | 'image' | 'audio' | 'file' | 'concept' | 'workspace' | 'workshop' | 'harbor';
 
 export interface Placement extends Rect {
   /** `${targetType}:${targetId}` */
@@ -118,10 +118,18 @@ export function workspaceNodeRect(anchor: Point, node: Pick<WorkspaceNode, 'id' 
   return { id: `node:${node.id}`, x: anchor.x + node.x + node.width / 2, y: anchor.y + node.y + node.height / 2, w: node.width, h: node.height };
 }
 
-/** Placements store centres; a workspace's anchor is its label's top-left corner. */
-export const workspaceAnchor = (p: Pick<Placement, 'x' | 'y' | 'w' | 'h'>): Point => ({ x: p.x - p.w / 2, y: p.y - p.h / 2 });
+/** Rev.2.2 03.3: inner margin of a zone, and the band at its top that holds the title and its role. */
+export const ZONE_PAD = 44;
+export const ZONE_HEAD = 104;
 
-function extentOf(nodes: WorkspaceNode[]) {
+/**
+ * Placements store centres. A Rev.2.2 workshop placement is the whole zone and its cards start
+ * below the title band; an older one (variant 'workspace') was only the label, its top-left the anchor.
+ */
+export const workspaceAnchor = (p: Pick<Placement, 'x' | 'y' | 'w' | 'h' | 'variant'>): Point =>
+  p.variant === 'workshop' ? { x: p.x - p.w / 2 + ZONE_PAD, y: p.y - p.h / 2 + ZONE_HEAD } : { x: p.x - p.w / 2, y: p.y - p.h / 2 };
+
+export function extentOf(nodes: Pick<WorkspaceNode, 'x' | 'y' | 'width' | 'height'>[]) {
   let minX = 0;
   let minY = 0;
   let maxX = WORKSPACE_LABEL.w;
@@ -136,13 +144,15 @@ function extentOf(nodes: WorkspaceNode[]) {
 }
 
 /**
- * Gives a position to every note and concept that has none, without moving
- * existing placements. Used for the one-time migration and for notes that
- * arrive by sync or from the phone (PLACE-02). Deterministic for the same input.
+ * Gives a position to every note that has none, without moving existing
+ * placements. Used for the one-time migration and for notes that arrive by
+ * sync or from the phone (PLACE-02). Deterministic for the same input.
+ * Zones, workspaces and concepts are laid out by `arrangeZones` (Rev.2.2).
  */
 export function placeMissing(existing: Placement[], input: LayoutInput, now: string, home?: Point): Placement[] {
   const grid = new SpatialGrid<Rect>(existing);
   const placed = new Map(existing.map((p) => [p.id, p]));
+  // Zones are reserved ground (Rev.2.2 04.3); their cards are already inside them.
   for (const p of existing) {
     if (p.targetType !== 'workspace') continue;
     for (const node of input.nodesByWorkspace.get(p.targetId) ?? []) grid.insert(workspaceNodeRect(workspaceAnchor(p), node));
@@ -162,19 +172,6 @@ export function placeMissing(existing: Placement[], input: LayoutInput, now: str
     added.push(p);
   };
 
-  // Old boards first, so their cards keep their arrangement and the notes find space around them.
-  for (const workspace of input.workspaces) {
-    const id = placementId('workspace', workspace.id);
-    if (workspace.deletedAt || placed.has(id)) continue;
-    const nodes = input.nodesByWorkspace.get(workspace.id) ?? [];
-    const e = extentOf(nodes);
-    const area = { w: e.maxX - e.minX, h: e.maxY - e.minY };
-    const centre = findFreeSpot(grid, { x: 0, y: 0 }, area, workspace.id, NODE_GAP * 3);
-    const anchor = { x: centre.x - area.w / 2 - e.minX, y: centre.y - area.h / 2 - e.minY };
-    add({ id, targetType: 'workspace', targetId: workspace.id, variant: 'workspace', ...WORKSPACE_LABEL, x: anchor.x + WORKSPACE_LABEL.w / 2, y: anchor.y + WORKSPACE_LABEL.h / 2, userMoved: false, updatedAt: now });
-    for (const node of nodes) grid.insert(workspaceNodeRect(anchor, node));
-  }
-
   for (const note of notes) {
     const id = placementId('memory', note.id);
     if (placed.has(id)) continue;
@@ -187,14 +184,6 @@ export function placeMissing(existing: Placement[], input: LayoutInput, now: str
     add({ id, targetType: 'memory', targetId: note.id, variant, ...size, ...findFreeSpot(grid, anchor, size, note.id), userMoved: false, updatedAt: now });
   }
 
-  for (const concept of input.concepts) {
-    const id = placementId('concept', concept.id);
-    if (concept.deletedAt || placed.has(id)) continue;
-    const sources = concept.sourceNoteIds.map((n) => placed.get(placementId('memory', n))).filter((p): p is Placement => !!p);
-    const anchor = sources.length ? { x: sources.reduce((s, p) => s + p.x, 0) / sources.length, y: sources.reduce((s, p) => s + p.y, 0) / sources.length + 160 } : { x: 0, y: 0 };
-    const size = nodeSize('concept', `${concept.name}\n${concept.summary}`);
-    add({ id, targetType: 'concept', targetId: concept.id, variant: 'concept', ...size, ...findFreeSpot(grid, anchor, size, concept.id), userMoved: false, updatedAt: now });
-  }
   return added;
 }
 
