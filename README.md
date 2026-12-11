@@ -5,7 +5,7 @@ PC ブラウザ版と iPhone ブラウザ版（記録・検索・閲覧のみ）
 
 公開URL: https://hinnsisann.github.io/shiori/
 
-仕様: [docs/SPEC.md](docs/SPEC.md) ／ 進捗: [docs/PROGRESS.md](docs/PROGRESS.md) ／ 判断: [docs/DECISIONS.md](docs/DECISIONS.md) ／ 試験: [docs/TEST_REPORT.md](docs/TEST_REPORT.md)
+使い方: [docs/TUTORIAL.md](docs/TUTORIAL.md) ／ 仕様: [docs/SPEC.md](docs/SPEC.md) ／ 進捗: [docs/PROGRESS.md](docs/PROGRESS.md) ／ 判断: [docs/DECISIONS.md](docs/DECISIONS.md) ／ 試験: [docs/TEST_REPORT.md](docs/TEST_REPORT.md)
 
 ## ローカル起動
 
