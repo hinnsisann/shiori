@@ -11,9 +11,27 @@ import { ingredientLabel } from './CraftBench';
 
 const POOL_LABEL = { related: '関連', complement: '補完', distant: '異分野', dormant: '長く使われていない' } as const;
 
+/**
+ * These panels are portals into <body>, but React still passes their events up to the ocean
+ * that rendered them, which would take a press here for a pan of the world and swallow the
+ * click. Pointer and wheel events stop at the panel.
+ */
+const stop = (e: React.SyntheticEvent) => e.stopPropagation();
+
 function Panel({ label, onClose, children, wide }: { label: string; onClose(): void; children: React.ReactNode; wide?: boolean }) {
   return (
-    <div className={`focus craft-panel${wide ? ' wide' : ''}`} role="dialog" aria-label={label} onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), onClose())}>
+    <div
+      className={`focus craft-panel ui${wide ? ' wide' : ''}`}
+      role="dialog"
+      aria-label={label}
+      onPointerDown={stop}
+      onPointerMove={stop}
+      onPointerUp={stop}
+      onDoubleClick={stop}
+      onContextMenu={stop}
+      onWheel={stop}
+      onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), onClose())}
+    >
       <header className="focus-head">
         <span className="focus-date">{label}</span>
         <span className="focus-tools">
