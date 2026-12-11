@@ -12,7 +12,7 @@ export interface RecallPick {
 
 export interface RecallResult {
   picks: RecallPick[];
-  /** Persisted between launches so every third offer stays a fairness slot (10.1). */
+  /** Persisted between launches so every fifth offer stays a fairness slot (Rev.2.1 11.4). */
   counter: number;
 }
 
@@ -24,10 +24,14 @@ export interface RecallOptions {
   skip?: ReadonlySet<string>;
   /** 0..1 closeness to what the user is thinking about now; absent when there is no current thought. */
   relevance?: ReadonlyMap<string, number>;
+  /** Why a note is close to the current thought: by its words, or by having been written around the same time. */
+  relatedBy?: ReadonlyMap<string, 'text' | 'time'>;
 }
 
 const DAY_MS = 86_400_000;
 const RECENT_DAYS = 7;
+/** One offer in this many goes to the note left alone longest (11.4). */
+export const FAIRNESS_EVERY = 5;
 
 interface Stats {
   lastShown: number;
@@ -43,7 +47,7 @@ function collectStats(events: RecallEvent[], nowMs: number): Map<string, Stats> 
     if (e.eventType === 'shown') {
       s.lastShown = Math.max(s.lastShown, at);
       if (nowMs - at < 30 * DAY_MS) s.recentShown++;
-    } else if (e.eventType === 'opened') s.lastOpened = Math.max(s.lastOpened, at);
+    } else if (e.eventType === 'opened' || e.eventType === 'appended' || e.eventType === 'connected') s.lastOpened = Math.max(s.lastOpened, at);
     stats.set(e.noteId, s);
   }
   return stats;
@@ -97,7 +101,7 @@ export function selectRecall(notes: Note[], events: RecallEvent[], bookmarks: Bo
   while (picks.length < settings.recallCount) {
     const pool = eligible.filter((n) => !taken.has(n.id));
     if (!pool.length) break;
-    if (counter % 3 === 2) {
+    if (counter % FAIRNESS_EVERY === FAIRNESS_EVERY - 1) {
       // Fairness slot: never offered first, then the one offered longest ago.
       const next = [...pool].sort((a, b) => Number(!!stats.get(a.id)?.lastShown) - Number(!!stats.get(b.id)?.lastShown) || tieBreak(a, b))[0];
       take(next, stats.get(next.id)?.lastShown ? '長く再会していない記憶' : 'まだ再会していない記憶');
@@ -117,7 +121,8 @@ export function selectRecall(notes: Note[], events: RecallEvent[], bookmarks: Bo
       });
       if (!best || score > best.score || (score === best.score && tieBreak(note, best.note) < 0)) best = { note, score, relevance: relevance ?? 0 };
     }
-    take(best!.note, best!.relevance >= 0.5 ? '今の思考に近い記憶' : stats.get(best!.note.id)?.lastOpened ? 'しばらく開いていない記憶' : '久しぶりの記憶');
+    const close = best!.relevance >= 0.5;
+    take(best!.note, close && options.relatedBy?.get(best!.note.id) === 'time' ? '今の思考と同じ頃の記憶' : close ? '今の思考に近い記憶' : stats.get(best!.note.id)?.lastOpened ? 'しばらく開いていない記憶' : '久しぶりの記憶');
   }
   return { picks, counter };
 }

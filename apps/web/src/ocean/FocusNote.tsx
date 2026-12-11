@@ -7,6 +7,7 @@ import { describeStorageError } from '@shiori/storage';
 import { AttachmentView, NotePicker, RichText } from '../app/components';
 import { useNotify, useRepo, useSettings } from '../app/context';
 import { requestPersistence } from '../app/useDraft';
+import { noteFollowUp } from '../app/recall';
 import { useOcean } from './actions';
 
 type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error';
@@ -40,6 +41,7 @@ function useNoteEditor(note: Note) {
     try {
       await repo.updateNote(note.id, { body: text });
       committed.current = text;
+      void noteFollowUp(repo, note.id, 'appended');
       await repo.db.drafts.delete(draftKey);
       setState(latest.current === text ? 'saved' : 'pending');
       void requestPersistence();
@@ -368,10 +370,11 @@ export function FocusNote({ note, onClose }: { note: Note; onClose(): void }) {
   const repo = useRepo();
   const notify = useNotify();
   const settings = useSettings();
-  const { world, connect, thinkHere, growConcept } = useOcean();
+  const { world, connect, startLink, thinkHere, growConcept } = useOcean();
   const editor = useNoteEditor(note);
   const [menu, setMenu] = useState(false);
   const [extra, setExtra] = useState<Extra>(null);
+  const bodyField = useRef<HTMLTextAreaElement>(null);
   const files = world.attachments.get(note.id) ?? [];
   const bookmark = world.bookmarks.get(note.id);
   const pendingEdit = useLiveQuery(() => repo.db.drafts.get(editor.draftKey), [repo, editor.draftKey]);
@@ -490,6 +493,7 @@ export function FocusNote({ note, onClose }: { note: Note; onClose(): void }) {
       <Conflicts note={note} />
 
       <textarea
+        ref={bodyField}
         className="focus-body"
         value={editor.body}
         aria-label="本文"
@@ -506,6 +510,24 @@ export function FocusNote({ note, onClose }: { note: Note; onClose(): void }) {
           }
         }}
       />
+
+      <button
+        type="button"
+        className="link small continue"
+        onClick={() => {
+          // 10.5: the earlier text stays as it was; the continuation starts under a dated line.
+          const text = `${editor.body.replace(/\s+$/, '')}\n\n── ${formatDate(new Date().toISOString())} ──\n`;
+          editor.change(text);
+          requestAnimationFrame(() => {
+            const field = bodyField.current;
+            if (!field) return;
+            field.focus({ preventScroll: true });
+            field.setSelectionRange(text.length, text.length);
+          });
+        }}
+      >
+        続きを書く（日時つき）
+      </button>
 
       <div className="focus-files">
         {files.map((a) => (
@@ -527,6 +549,9 @@ export function FocusNote({ note, onClose }: { note: Note; onClose(): void }) {
               void connect(note.id, other.id);
             }}
           />
+          <button type="button" className="link small" onClick={() => startLink(`memory:${note.id}`)}>
+            空間でつなげる（次にクリックした記憶とつながります）
+          </button>
         </section>
       )}
       {extra === 'title' && (

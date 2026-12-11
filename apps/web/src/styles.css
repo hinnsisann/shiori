@@ -1,16 +1,20 @@
 /* ShiOri 2.0 — monochrome and quiet (UI-01). One palette; no themes. */
+/* Rev.2.1 04.1: ocean-background #FAFAFA, surface #FFF, subtle #F2F2F2, hover #EEE,
+   ink #222/#555/#737373, lines #E5E5E5/#C8C8C8/#777, concept #333 on #FFF, focus ring #555. */
 :root {
   --bg: #fafafa;
   --fg: #222222;
   --sub: #555555;
-  --muted: #707070;
+  --muted: #737373;
   --surface: #ffffff;
+  --subtle: #f2f2f2;
   --hover: #eeeeee;
-  --selected: #e5e5e5;
-  --line: #dddddd;
-  --edge: #c4c4c4;
-  --line-strong: #c4c4c4;
-  --dark: #444444;
+  --selected: #f2f2f2;
+  --line: #e5e5e5;
+  --edge: #c8c8c8;
+  --line-strong: #777777;
+  --dark: #333333;
+  --focus-ring: #555555;
   --accent: #222222;
   --accent-weak: #e5e5e5;
   --highlight: #444444;
@@ -157,7 +161,7 @@ textarea {
   line-height: 1.6;
 }
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 .row {
@@ -725,8 +729,9 @@ details > summary {
   padding: 6px 8px;
   overflow: hidden;
   color: var(--fg);
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.6;
+  transition: opacity 160ms ease-out;
   border: 1px solid transparent;
   border-radius: 2px;
   cursor: pointer;
@@ -738,12 +743,29 @@ details > summary {
   background: var(--selected);
   border-color: var(--edge);
 }
+/* 10.1: while one thought is open, the others stay but step back. */
+.ocean.focusing .node:not(.selected) {
+  opacity: 0.45;
+}
 .node.recall {
   border-color: var(--dark);
 }
 .node.highlight {
   outline: 2px solid var(--fg);
   outline-offset: 3px;
+  animation: settle 180ms ease-out;
+}
+/* 06.5: a short sign that the thought has landed; nothing more. */
+@keyframes settle {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .node.highlight {
+    animation: none;
+  }
 }
 .node-date {
   font-size: 12px;
@@ -827,21 +849,21 @@ details > summary {
 .node-card {
   border-left: 2px solid var(--line);
 }
-.connect-handle {
+.link-hint {
   position: absolute;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  border: 1px solid var(--fg);
+  left: 50%;
+  top: 14px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 6px 12px;
   background: var(--surface);
-  cursor: crosshair;
+  border: 1px solid var(--line);
+  font-size: 13px;
 }
-.connect-handle::after {
-  content: '';
-  position: absolute;
-  inset: 5px;
-  border-radius: 50%;
-  background: var(--fg);
+.ocean.connecting .node {
+  cursor: crosshair;
 }
 .band {
   position: absolute;
@@ -854,13 +876,18 @@ details > summary {
 .ocean-logo {
   position: absolute;
   left: 12px;
-  top: 10px;
+  top: 8px;
   margin: 0;
-  font-size: 15px;
+  font-size: 28px;
+  line-height: 1;
 }
 .ocean-logo button {
   border: none;
   background: none;
+  font-size: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-weight: 600;
   letter-spacing: 0.04em;
   padding: 4px 6px;
@@ -1162,23 +1189,25 @@ details > summary {
 }
 
 /* composer: a borderless field at the chosen spot (NOTE-01) */
+/* Rev.2.1 05.1: no frame, no card — text on the ground, legible over the lines below it. */
 .composer {
   width: min(520px, calc(100vw - 24px));
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  padding: 10px 14px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+  background: var(--bg);
+  padding: 6px 4px;
 }
 .composer-field {
   border: none;
   background: transparent;
   padding: 4px 0;
-  font-size: var(--read);
-  line-height: 1.85;
+  font-size: 22px;
+  line-height: 1.8;
   resize: none;
   field-sizing: content;
-  min-height: 5.6em;
+  min-height: 3.6em;
+  max-height: 50dvh;
+}
+.composer-field::placeholder {
+  color: var(--muted);
 }
 .composer-field:focus-visible {
   outline: none;
@@ -1192,49 +1221,45 @@ details > summary {
   flex: 1;
 }
 
-/* resurfacing (spec 10) */
-.recall {
+/* Rev.2.1 11.2: a past note met again, lying in the space — a dashed edge, no card. */
+.encounter {
   position: absolute;
-  right: 12px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 15rem;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-left: 2px solid var(--dark);
-  padding: 8px 12px;
-  font-size: 14px;
+  box-sizing: border-box;
+  padding: 4px 10px;
+  border-left: 1px dashed var(--line-strong);
+  background: var(--bg);
+  font-size: 15px;
+  line-height: 1.6;
+  animation: settle 180ms ease-out;
 }
-.recall p {
-  margin: 0 0 4px;
-}
-.recall-reason {
+.encounter-reason {
+  margin: 0;
   font-size: 12px;
   color: var(--muted);
 }
-.recall-title {
+.encounter-text {
+  display: block;
   border: none;
   background: none;
-  padding: 0;
-  font-weight: 600;
+  padding: 2px 0;
   text-align: left;
+  font: inherit;
+  color: var(--fg);
+  cursor: pointer;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
-.recall-excerpt {
-  color: var(--sub);
-  font-size: 13px;
-}
-.recall-hint {
-  position: absolute;
-  left: 50%;
-  top: 12px;
-  transform: translateX(-50%);
+.encounter-actions {
   display: flex;
-  gap: 8px;
-  color: var(--sub);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  padding: 3px 10px;
-  border-radius: 3px;
+  gap: 12px;
+  font-size: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .encounter {
+    animation: none;
+  }
 }
 
 /* temporary layers: search, catalog, settings (FIND-01) */

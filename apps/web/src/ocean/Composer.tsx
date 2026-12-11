@@ -5,16 +5,17 @@ import { FileChips } from '../app/components';
 import { useDraft } from '../app/useDraft';
 
 /**
- * NOTE-01: a borderless field at the spot the user chose. No title, category
- * or format is asked for. Ctrl+Enter or 「預ける」 stores it; the text is only
- * cleared after the save succeeded, and the draft survives a reload meanwhile.
+ * NOTE-01 / Rev.2.1 05.1, 06: a borderless field lying in the space. No title,
+ * category, format or place is asked for. Ctrl+Enter or 「残す」 stores it; the
+ * text is only cleared after the save succeeded, the draft survives a reload
+ * meanwhile, and the field stays for the next thought.
  */
 export function Composer({ onSaved, onClose, autoFocus = true }: { onSaved(note: Note): void; onClose(): void; autoFocus?: boolean }) {
   const draft = useDraft();
   const field = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    if (autoFocus && draft.loaded) field.current?.focus();
+    if (autoFocus && draft.loaded) field.current?.focus({ preventScroll: true });
   }, [autoFocus, draft.loaded]);
 
   const save = async () => {
@@ -35,7 +36,7 @@ export function Composer({ onSaved, onClose, autoFocus = true }: { onSaved(note:
         ref={field}
         className="composer-field"
         value={draft.content}
-        placeholder="思いついたことを。"
+        placeholder="今、考えていること。"
         aria-label="新しい記憶"
         rows={3}
         onChange={(e) => draft.setContent(e.target.value)}
@@ -65,7 +66,7 @@ export function Composer({ onSaved, onClose, autoFocus = true }: { onSaved(note:
         </label>
         <span className="muted small">{draft.content || draft.files.length ? '下書きは自動で残ります' : ''}</span>
         <button type="button" className="primary" disabled={draft.saving || (!draft.content.trim() && !draft.files.length)} onClick={() => void save()} title="Ctrl+Enter">
-          預ける
+          残す
         </button>
         <button type="button" className="icon-button" onClick={onClose} aria-label="閉じる（下書きは残ります）" title="閉じる（下書きは残ります）">
           <X size={16} />

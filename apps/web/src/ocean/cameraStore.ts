@@ -7,7 +7,9 @@ export interface ViewEntry {
 }
 
 const HISTORY_LIMIT = 50;
-const ANIMATE_MS = 280;
+/** 08.4: 180–450 ms depending on how far the view travels on screen. */
+const ANIMATE_MIN_MS = 180;
+const ANIMATE_MAX_MS = 450;
 
 /**
  * The camera lives outside React (WORLD-03): pans and zooms update the canvas
@@ -73,15 +75,22 @@ export class CameraStore {
     return entry;
   }
 
+  /** True while an eased move is running. */
+  get moving(): boolean {
+    return this.animation !== 0;
+  }
+
   /** Eased move, instant under reduced motion. Only for moves the user asked for. */
   animateTo(target: Camera) {
     this.stop();
     const from = this.cam;
     const to = { ...target, z: Math.min(MAX_ZOOM, Math.max(this.minZoom, target.z)) };
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return this.set(to);
+    const travelPx = Math.hypot(to.cx - from.cx, to.cy - from.cy) * Math.min(from.z, to.z) + Math.abs(Math.log2(to.z / from.z)) * 400;
+    const duration = Math.min(ANIMATE_MAX_MS, ANIMATE_MIN_MS + travelPx * 0.15);
     const started = performance.now();
     const step = (now: number) => {
-      const t = Math.min(1, (now - started) / ANIMATE_MS);
+      const t = Math.min(1, (now - started) / duration);
       this.set(interpolateCamera(from, to, 1 - (1 - t) ** 3));
       this.animation = t < 1 ? requestAnimationFrame(step) : 0;
     };

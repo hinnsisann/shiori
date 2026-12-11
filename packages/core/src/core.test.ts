@@ -144,8 +144,8 @@ describe('recall (spec 10)', () => {
     const seen = new Set<string>();
     let counter = 0;
     let t = now.getTime();
-    // Every third offer is a fairness slot, so 100 notes are all reached within 300 offers.
-    for (let session = 0; session < 300 && seen.size < 100; session++) {
+    // Every fifth offer is a fairness slot, so 100 notes are all reached within 500 offers.
+    for (let session = 0; session < 500 && seen.size < 100; session++) {
       const result = selectRecall(notes, events, [], { ...settings, recallCount: 1 }, { now: new Date(t), counter });
       expect(result.counter).toBe(counter + result.picks.length);
       counter = result.counter;

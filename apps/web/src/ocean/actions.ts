@@ -10,6 +10,8 @@ export interface OceanActions {
   focus(itemId: string | null): void;
   connect(sourceNoteId: string, targetNoteId: string, reason?: string): Promise<void>;
   disconnect(relationId: string): Promise<void>;
+  /** Enters linking mode from this item; the next memory clicked becomes the other end (13.2). */
+  startLink(itemId: string): void;
   pushUndo(entry: UndoEntry): void;
   /** Starts a workspace from these notes at the current view (WORK-02). */
   thinkHere(noteIds: string[]): Promise<void>;

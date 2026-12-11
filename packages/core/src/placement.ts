@@ -1,6 +1,7 @@
 import type { Point } from './camera';
 import { SpatialGrid, rectBounds, type Rect } from './spatial';
 import type { Attachment, Concept, Note, Relation, Workspace, WorkspaceNode } from './types';
+import { bigrams, jaccard } from './ai';
 
 /**
  * PLACE-01..05: every note, concept and workspace label has one lasting world
@@ -25,8 +26,8 @@ export interface Placement extends Rect {
 export const placementId = (type: PlacementTarget, id: string) => `${type}:${id}`;
 
 export const GOLDEN_ANGLE = 2.39996;
-/** Free space kept around each node (PLACE-03). */
-export const NODE_GAP = 32;
+/** Free space kept around each node: Rev.2.1 04.3 asks for 48–120 between neighbours. */
+export const NODE_GAP = 48;
 const SPIRAL_STEP = 48;
 const CANDIDATES = 256;
 
@@ -195,4 +196,32 @@ export function placeMissing(existing: Placement[], input: LayoutInput, now: str
     add({ id, targetType: 'concept', targetId: concept.id, variant: 'concept', ...size, ...findFreeSpot(grid, anchor, size, concept.id), userMoved: false, updatedAt: now });
   }
   return added;
+}
+
+/** Below this lexical overlap a note is not treated as related when choosing where a new one goes. */
+export const RELATED_MIN_SCORE = 0.12;
+const RELATED_TOP = 3;
+const RELATED_CHARS = 400;
+
+/**
+ * Rev.2.1 07.2–07.3: the place a new note belongs, as the score-weighted centre
+ * of the notes it overlaps with most. Uses only the text (no AI), so it works
+ * offline and right after saving. Null when nothing is close enough; the caller
+ * then falls back to the current view.
+ */
+export function relatedAnchor(text: string, others: Iterable<{ id: string; x: number; y: number; text: string }>): { anchor: Point; nearIds: string[] } | null {
+  const own = bigrams(text.slice(0, RELATED_CHARS));
+  if (!own.size) return null;
+  const scored: { id: string; x: number; y: number; score: number }[] = [];
+  for (const o of others) {
+    const score = jaccard(own, bigrams(o.text.slice(0, RELATED_CHARS)));
+    if (score >= RELATED_MIN_SCORE) scored.push({ id: o.id, x: o.x, y: o.y, score });
+  }
+  const top = scored.sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : 1)).slice(0, RELATED_TOP);
+  const total = top.reduce((sum, o) => sum + o.score, 0);
+  if (total <= 0) return null;
+  return {
+    anchor: { x: top.reduce((sum, o) => sum + o.score * o.x, 0) / total, y: top.reduce((sum, o) => sum + o.score * o.y, 0) / total },
+    nearIds: top.map((o) => o.id),
+  };
 }

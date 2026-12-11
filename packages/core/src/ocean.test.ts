@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   SpatialGrid,
+  relatedAnchor,
   boundsOf,
   findFreeSpot,
   fitCamera,
@@ -152,5 +153,28 @@ describe('placement (PLACE-01..04, T10)', () => {
     const rects = cards.map((c) => workspaceNodeRect(anchor, c));
     expect(rects[1].x - rects[0].x).toBe(400);
     for (const p of added.filter((x) => x.targetType === 'memory')) for (const r of rects) expect(overlaps(rectBounds(p), rectBounds(r))).toBe(false);
+  });
+});
+
+describe('relatedAnchor (Rev.2.1 07.2–07.3)', () => {
+  const others = [
+    { id: 'a', x: 0, y: 0, text: '古いノートを読み返すと、当時は気づかなかったつながりが見える。' },
+    { id: 'b', x: 1000, y: 0, text: '夜の公園のブランコが風で揺れていた。' },
+    { id: 'c', x: 200, y: 100, text: '古いノートを読み返す時間を、毎週少しだけ取る。' },
+  ];
+
+  it('centres on the notes the new one overlaps with, weighted by overlap', () => {
+    const r = relatedAnchor('古いノートを読み返すと、忘れていたつながりが見える。', others)!;
+    expect(r.nearIds[0]).toBe('a');
+    expect(r.nearIds).not.toContain('b');
+    // Between a and c, nearer to a, nowhere near b.
+    expect(r.anchor.x).toBeGreaterThanOrEqual(0);
+    expect(r.anchor.x).toBeLessThan(200);
+    expect(r.anchor.y).toBeLessThan(100);
+  });
+
+  it('gives no anchor when nothing is close enough, so the view is used instead', () => {
+    expect(relatedAnchor('まったく別の話題。', others)).toBeNull();
+    expect(relatedAnchor('', others)).toBeNull();
   });
 });

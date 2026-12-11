@@ -262,7 +262,12 @@ export interface Conflict {
 export interface RecallEvent {
   id: string;
   noteId: string;
-  eventType: 'shown' | 'opened' | 'dismissed' | 'excluded';
+  /**
+   * Rev.2.1 11.7, kept apart: selected (chosen, maybe never seen), shown (on screen for a moment),
+   * inView (the user came to the original), opened, appended (wrote in it afterwards),
+   * connected (linked it afterwards), dismissed, excluded. Being shown is never taken as being remembered.
+   */
+  eventType: 'selected' | 'shown' | 'inView' | 'opened' | 'appended' | 'connected' | 'dismissed' | 'excluded';
   at: Iso;
 }
 

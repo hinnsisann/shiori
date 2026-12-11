@@ -124,12 +124,12 @@ function DisplaySection() {
         <label className="field">
           <span className="field-label">再発見の出し方</span>
           <select value={settings.recallMode} onChange={(e) => void repo.updateSettings({ recallMode: e.target.value as RecallMode })}>
-            <option value="quiet">A：その場で細い輪郭、画面外なら小さな入口</option>
-            <option value="gentle">B：抜粋を添えた入口</option>
+            <option value="quiet">A：表示名だけを空間に置く</option>
+            <option value="gentle">B：抜粋を添えて空間に置く</option>
           </select>
         </label>
         <label className="field">
-          <span className="field-label">一度の起動で再提示する数</span>
+          <span className="field-label">一度に空間へ出す過去の記憶（最大）</span>
           <select value={settings.recallCount} onChange={(e) => void repo.updateSettings({ recallCount: Number(e.target.value) })}>
             {[0, 1, 2, 3].map((n) => (
               <option key={n} value={n}>
