@@ -2237,3 +2237,35 @@ details > summary {
   border: 2px solid #222222;
   pointer-events: none;
 }
+
+/* The name and the capture button stay on top of the synapse, studio and calendar views. */
+.view-logo {
+  position: fixed;
+  z-index: 60;
+}
+.view-new-memo {
+  position: fixed;
+  left: 12px;
+  bottom: 14px;
+  z-index: 60;
+}
+.view-new-memo[data-tip]:hover::after,
+.view-new-memo[data-tip]:focus-visible::after {
+  top: auto;
+  bottom: calc(100% + 6px);
+  left: 0;
+  right: auto;
+}
+.view-composer {
+  position: fixed;
+  left: 68px;
+  bottom: 14px;
+  z-index: 70;
+}
+.view-composer .composer {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 6px 12px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+}

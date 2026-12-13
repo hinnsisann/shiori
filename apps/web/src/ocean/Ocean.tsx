@@ -1025,7 +1025,10 @@ export function Ocean() {
       setHighlight(p.id);
       const s = toScreen(store.cam, store.size, p.x, p.y);
       const inView = s.x > 0 && s.y > 0 && s.x < store.size.width && s.y < store.size.height;
-      if (!inView) notify(nearText ? `「${nearText}」の近くに置きました（Home でそこへ移動できます）` : '空いている場所に置きました（Home でそこへ移動できます）');
+      const where = nearText ? `「${nearText}」の近くに置きました` : '空いている場所に置きました';
+      // Written from another view, the note still lives in the space; Home only means something there.
+      if (viewRef.current !== 'space') notify(`思考空間の${where}`);
+      else if (!inView) notify(`${where}（Home でそこへ移動できます）`);
       // 11.5: right after recording is one of the moments a past note may come back.
       window.setTimeout(() => void presentRecall(note), 600);
     },
@@ -1501,6 +1504,12 @@ export function Ocean() {
   const single = selected.size === 1 ? world.items.get([...selected][0]) : undefined;
   const selectedNotes = [...selected].map((id) => world.items.get(id)).filter((it): it is Item => it?.kind === 'memory').map((it) => it.targetId);
 
+  // A capture field left open belongs to the view it was opened in; its draft is kept either way.
+  const switchView = (v: View) => {
+    setComposer(null);
+    setView(v);
+  };
+
   return (
     <OceanContext.Provider value={actions}>
       <div
@@ -1721,7 +1730,7 @@ export function Ocean() {
             {focusPanel}
           </div>
         )}
-        {composer && (!focusId || composer.mode === 'near' || composer.workspaceId) && (
+        {view === 'space' && composer && (!focusId || composer.mode === 'near' || composer.workspaceId) && (
           <div ref={composerBox} className="composer-box ui">
             <Composer key={`${composer.at.x},${composer.at.y}`} autoFocus={composer.autoFocus} onSaved={(note) => void saved(note, composer).catch((e) => notify(describeStorageError(e), 'error'))} onClose={() => setComposer(null)} />
           </div>
@@ -1774,12 +1783,30 @@ export function Ocean() {
             ['calendar', 'カレンダー', CalendarDays, 'いつ書いたかから記憶をたどる'],
           ] as const
         ).map(([v, name, Icon, hint]) => (
-          <button key={v} type="button" className={view === v ? 'chosen' : ''} aria-current={view === v ? 'page' : undefined} onClick={() => setView(v)} title={hint}>
+          <button key={v} type="button" className={view === v ? 'chosen' : ''} aria-current={view === v ? 'page' : undefined} onClick={() => switchView(v)} title={hint}>
             <Icon size={18} aria-hidden="true" />
             <span>{name}</span>
           </button>
         ))}
       </nav>
+      {view !== 'space' && (
+        // The other views cover the space, so the name and the way to write come along on top of them.
+        <>
+          <h1 className="ocean-logo view-logo ui">
+            <button type="button" onClick={() => switchView('space')} title="思考空間に戻る">
+              <Logo size={26} /> ShiOri
+            </button>
+          </h1>
+          <button type="button" className="new-memo view-new-memo ui" onClick={openComposer} data-tip="記録" aria-label="記録">
+            <Plus size={22} />
+          </button>
+          {composer && (
+            <div className="view-composer ui">
+              <Composer autoFocus onSaved={(note) => void saved(note, composer).catch((e) => notify(describeStorageError(e), 'error'))} onClose={() => setComposer(null)} />
+            </div>
+          )}
+        </>
+      )}
       {view === 'synapse' && <SynapseView />}
       {view === 'studio' && <StudioView target={studio} onOpen={setStudio} />}
       {view === 'calendar' && <CalendarView target={calendar} onTarget={setCalendar} />}
