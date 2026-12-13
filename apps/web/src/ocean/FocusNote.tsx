@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Bookmark, BookmarkCheck, Ellipsis, Link2, Plus, X } from 'lucide-react';
+import { Bookmark, BookmarkCheck, Ellipsis, Link2, Plus, Trash2, X } from 'lucide-react';
 import { RELATION_LABELS, formatDate, noteTitle, relationKind, neighbours } from '@shiori/core';
 import type { AiCandidate, Change, Note } from '@shiori/core';
 import { describeStorageError } from '@shiori/storage';
@@ -442,6 +442,18 @@ export function FocusNote({ note, itemId, onClose }: { note: Note; itemId?: stri
     setMenu(false);
     void fn().catch((e) => notify(describeStorageError(e), 'error'));
   };
+  /**
+   * SPEC_EASE 04: one press, no confirmation; the note goes to the trash and can be brought
+   * back at once from the notice (or later from the trash in settings). Everywhere that refers
+   * to it hides it, and restoring brings it back in place: nothing else is touched.
+   */
+  const remove = () =>
+    run(async () => {
+      await editor.commit();
+      await repo.trashNote(note.id);
+      notify('メモを削除しました（ゴミ箱からも戻せます）', 'info', { label: '元に戻す', run: () => repo.restoreNote(note.id) });
+      onClose();
+    });
 
   return (
     <div
@@ -538,12 +550,7 @@ export function FocusNote({ note, itemId, onClose }: { note: Note; itemId?: stri
                   role="menuitem"
                   className="danger"
                   onClick={() =>
-                    run(async () => {
-                      await editor.commit();
-                      await repo.trashNote(note.id);
-                      notify('ゴミ箱へ移しました（設定のゴミ箱から戻せます）');
-                      onClose();
-                    })
+                    remove()
                   }
                 >
                   ゴミ箱へ
@@ -551,6 +558,9 @@ export function FocusNote({ note, itemId, onClose }: { note: Note; itemId?: stri
               </div>
             )}
           </span>
+          <button type="button" className="icon-button" onClick={remove} aria-label="削除" data-tip="削除（元に戻せます）">
+            <Trash2 size={18} />
+          </button>
           <button type="button" className="icon-button" onClick={onClose} aria-label="閉じる（Esc）" title="閉じる（Esc）">
             <X size={18} />
           </button>

@@ -32,18 +32,35 @@ function waitForIce(pc: RTCPeerConnection): Promise<void> {
   });
 }
 
+/**
+ * Wraps the channel as soon as it exists. The other side may start talking the moment the
+ * channel opens, while this side is still computing the verification code, so frames that
+ * arrive before anyone listens are held and handed over in order.
+ */
 function rawChannel(channel: RTCDataChannel): RawChannel {
   channel.binaryType = 'arraybuffer';
   channel.bufferedAmountLowThreshold = LOW_WATER;
+  const early: Uint8Array[] = [];
+  let listener: RawChannel['onmessage'] = null;
   const raw: RawChannel = {
     send: (data) => channel.send(data as Uint8Array<ArrayBuffer>),
     drained: () =>
       channel.bufferedAmount <= HIGH_WATER
         ? Promise.resolve()
         : new Promise((resolve) => channel.addEventListener('bufferedamountlow', () => resolve(), { once: true })),
-    onmessage: null,
+    get onmessage() {
+      return listener;
+    },
+    set onmessage(handler) {
+      listener = handler;
+      while (listener && early.length) listener(early.shift()!);
+    },
   };
-  channel.onmessage = (event) => raw.onmessage?.(new Uint8Array(event.data as ArrayBuffer));
+  channel.onmessage = (event) => {
+    const data = new Uint8Array(event.data as ArrayBuffer);
+    if (listener) listener(data);
+    else early.push(data);
+  };
   return raw;
 }
 
@@ -66,11 +83,12 @@ export class Peer {
   }
 
   private attach(channel: RTCDataChannel) {
+    const raw = rawChannel(channel);
     channel.addEventListener('open', () => {
       this.opened = true;
       const maxSize = this.pc.sctp?.maxMessageSize || MAX_FRAME;
       void verificationCode(this.offerSdp, this.answerSdp).then(
-        (code) => this.handlers.onopen(new Link(rawChannel(channel), Math.min(maxSize, MAX_FRAME)), code),
+        (code) => this.handlers.onopen(new Link(raw, Math.min(maxSize, MAX_FRAME)), code),
         (error: Error) => this.handlers.onclose(error.message),
       );
     });

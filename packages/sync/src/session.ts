@@ -53,6 +53,7 @@ export class SyncSession extends EventTarget {
 
   private localConfirmed = false;
   private remoteConfirmed = false;
+  private confirmSent = false;
   private theirVector: VersionVector | null = null;
   private pull: Pull | null = null;
   private recheck = false;
@@ -90,8 +91,12 @@ export class SyncSession extends EventTarget {
 
   /** Called after the user saw the same short code on both devices. */
   async confirm(): Promise<void> {
+    // Data from the peer is accepted as soon as we have decided to trust it, but our own MANIFEST
+    // waits until our CONFIRM is on the wire, so the peer never sees data before our CONFIRM —
+    // both sides confirming at the same moment (automatic pairing) cannot be refused.
     this.localConfirmed = true;
     await this.send({ t: 'CONFIRM' });
+    this.confirmSent = true;
     await this.maybeBegin();
   }
 
@@ -135,7 +140,7 @@ export class SyncSession extends EventTarget {
   }
 
   private async maybeBegin() {
-    if (!this.verified) return;
+    if (!this.verified || !this.confirmSent) return;
     this.setStatus('syncing');
     await this.sendManifest();
   }

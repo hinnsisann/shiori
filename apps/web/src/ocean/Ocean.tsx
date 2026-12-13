@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { Anchor, CalendarDays, Ellipsis, Lightbulb, Maximize, Minus, PencilRuler, Plus, Search, Share2, Waypoints, X } from 'lucide-react';
+import { Anchor, CalendarDays, Ellipsis, Lightbulb, Smartphone, Maximize, Minus, PencilRuler, Plus, Search, Share2, Waypoints, X } from 'lucide-react';
 import {
   HARBOR_PLACEMENT,
   addIngredient,
@@ -51,6 +51,8 @@ import type { Encounter } from '../app/recall';
 import { NOTE_CARD } from '../app/workspaceOps';
 import { draftConcept, startAiRunner } from '../ai/engine';
 import { recoverRuns, startDiscovery } from '../ai/creative';
+import { useSyncView } from '../app/syncManager';
+import { PC_STEPS, Tutorial } from '../app/Tutorial';
 import { OceanContext } from './actions';
 import type { OceanActions, StickySize, View } from './actions';
 import { STICKY_SCALE } from './actions';
@@ -69,7 +71,7 @@ import { StudioView, type StudioTarget } from '../views/StudioView';
 import { CalendarView, type CalendarTarget } from '../views/CalendarView';
 import { FocusCreative } from './FocusCreative';
 import type { NodeFlags } from './Nodes';
-import { CatalogPanel, SearchPanel, SettingsPanel, ViewsPanel, WorkspacesPanel } from './Overlays';
+import { CatalogPanel, ConnectSheet, SearchPanel, SettingsPanel, ViewsPanel, WorkspacesPanel } from './Overlays';
 import type { Panel } from './Overlays';
 import { UndoStack } from './undo';
 import { useWorld } from './useWorld';
@@ -232,6 +234,7 @@ export function Ocean() {
   // Everything the canvas needs, read inside animation frames without re-rendering React.
   const live = useRef({ world, lod, selected, focusId, encounters, highlight, showAllLinks: settings.showAllLinks, linkFrom });
   const [view, setView] = useState<View>('space');
+  const syncView = useSyncView();
   const viewRef = useRef(view);
   viewRef.current = view;
   const [studio, setStudio] = useState<StudioTarget>(null);
@@ -1493,6 +1496,8 @@ export function Ocean() {
       );
   }
 
+  // A deleted note leaves the world but stays selected, so undo brings it back selected; the bar counts only what is there.
+  const present = [...selected].filter((id) => world.items.has(id)).length;
   const single = selected.size === 1 ? world.items.get([...selected][0]) : undefined;
   const selectedNotes = [...selected].map((id) => world.items.get(id)).filter((it): it is Item => it?.kind === 'memory').map((it) => it.targetId);
 
@@ -1562,6 +1567,10 @@ export function Ocean() {
           <button type="button" className="icon-button" onClick={goHarbor} data-tip="構想・創作準備（L）" aria-label="構想・創作準備">
             <Anchor size={18} />
           </button>
+          <button type="button" className="icon-button connect-icon" onClick={() => setPanel('connect')} data-tip="スマートフォンと接続" aria-label="スマートフォンと接続">
+            <Smartphone size={18} />
+            <span className={`sync-dot sync-${syncView.status}`} aria-hidden="true" />
+          </button>
           <button type="button" className="icon-button" onClick={() => fitAll(true)} data-tip="全体を見る（0）" aria-label="全体を見る">
             <Maximize size={18} />
           </button>
@@ -1625,9 +1634,9 @@ export function Ocean() {
           </span>
         </div>
 
-        {!!selected.size && !focusId && (
+        {!!present && !focusId && (
           <div className="selection-bar ui" role="toolbar" aria-label="選択した記憶">
-            <span className="small">{selected.size}件を選択</span>
+            <span className="small">{present}件を選択</span>
             {single && noteOfItem(world, single) && (
               <button type="button" onClick={() => startLink([...selected][0])}>
                 ここからつなげる
@@ -1749,6 +1758,11 @@ export function Ocean() {
             <SettingsPanel onClose={closePanel} />
           </div>
         )}
+        {panel === 'connect' && (
+          <div className="ui">
+            <ConnectSheet onClose={closePanel} />
+          </div>
+        )}
         {!cameraReady && <p className="ocean-loading">読み込み中…</p>}
       </div>
       <nav className="view-tabs ui" aria-label="見え方">
@@ -1769,6 +1783,7 @@ export function Ocean() {
       {view === 'synapse' && <SynapseView />}
       {view === 'studio' && <StudioView target={studio} onOpen={setStudio} />}
       {view === 'calendar' && <CalendarView target={calendar} onTarget={setCalendar} />}
+      <Tutorial steps={PC_STEPS} />
     </OceanContext.Provider>
   );
 }

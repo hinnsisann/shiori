@@ -63,20 +63,29 @@ export function useBookmarks(): Map<string, Bookmark> {
 
 // ---- notices ---------------------------------------------------------------
 
+/** A single step offered with a notice, such as undoing what was just done. */
+export interface NoticeAction {
+  label: string;
+  run(): void | Promise<void>;
+}
+
 interface Notice {
   id: number;
   text: string;
   kind: 'info' | 'error';
+  action?: NoticeAction;
 }
 
-const NoticeContext = createContext<(text: string, kind?: Notice['kind']) => void>(() => {});
+const NoticeContext = createContext<(text: string, kind?: Notice['kind'], action?: NoticeAction) => void>(() => {});
+/** How long an undo stays offered: long enough to notice a slip, short enough not to linger. */
+const ACTION_MS = 8000;
 
 export function NoticeProvider({ children }: { children: ReactNode }) {
   const [notices, setNotices] = useState<Notice[]>([]);
-  const notify = useCallback((text: string, kind: Notice['kind'] = 'info') => {
+  const notify = useCallback((text: string, kind: Notice['kind'] = 'info', action?: NoticeAction) => {
     const id = Date.now() + Math.random();
-    setNotices((list) => [...list.slice(-2), { id, text, kind }]);
-    if (kind === 'info') setTimeout(() => setNotices((list) => list.filter((n) => n.id !== id)), 4000);
+    setNotices((list) => [...list.slice(-2), { id, text, kind, action }]);
+    if (kind === 'info') setTimeout(() => setNotices((list) => list.filter((n) => n.id !== id)), action ? ACTION_MS : 4000);
   }, []);
   return (
     <NoticeContext.Provider value={notify}>
@@ -85,6 +94,18 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
         {notices.map((n) => (
           <div key={n.id} className={`notice notice-${n.kind}`}>
             <span>{n.text}</span>
+            {n.action && (
+              <button
+                type="button"
+                className="notice-action"
+                onClick={() => {
+                  setNotices((list) => list.filter((x) => x.id !== n.id));
+                  void n.action!.run();
+                }}
+              >
+                {n.action.label}
+              </button>
+            )}
             <button type="button" className="link" onClick={() => setNotices((list) => list.filter((x) => x.id !== n.id))}>
               閉じる
             </button>

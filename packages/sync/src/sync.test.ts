@@ -35,6 +35,31 @@ async function pair(a: Repo, b: Repo, opts?: { frame?: number; chunk?: number })
 const synced = (...s: SyncSession[]) => waitFor(() => s.every((x) => x.status === 'synced'));
 
 describe('sync session', () => {
+  it('keeps messages that arrive before the session listens', async () => {
+    const [ra, rb] = memoryPipe();
+    const a = new Link(ra, 1024);
+    const b = new Link(rb, 1024);
+    await a.send({ t: 'first' });
+    await a.send({ t: 'second' });
+    await new Promise((r) => setTimeout(r, 20));
+    const got: unknown[] = [];
+    b.onmessage = (header) => got.push(header.t);
+    expect(got).toEqual(['first', 'second']);
+  });
+
+  it('syncs when both sides confirm at the same moment (automatic pairing)', async () => {
+    const a = await openRepo();
+    const b = await openRepo();
+    await a.createNote({ body: 'PC のメモ' });
+    await b.createNote({ body: 'スマホのメモ' });
+    const { sa, sb } = connect(a, b);
+    // Both start and confirm without waiting for each other, as the relay pairing does.
+    await Promise.all([sa.start().then(() => sa.confirm()), sb.start().then(() => sb.confirm())]);
+    await synced(sa, sb);
+    expect(await a.db.notes.count()).toBe(2);
+    expect(await b.db.notes.count()).toBe(2);
+  });
+
   it('refuses data before both users confirm the code', async () => {
     const a = await openRepo();
     const b = await openRepo();

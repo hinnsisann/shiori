@@ -11,7 +11,7 @@ function pairUrl(code: string): string {
   return `${location.origin}${location.pathname}#/pair?o=${code}`;
 }
 
-function QrImage({ value, label }: { value: string; label: string }) {
+export function QrImage({ value, label }: { value: string; label: string }) {
   const [src, setSrc] = useState<string | null>(null);
   const [tooLarge, setTooLarge] = useState(false);
   useEffect(() => {
@@ -27,7 +27,7 @@ function QrImage({ value, label }: { value: string; label: string }) {
 }
 
 /** Camera QR reader (jsQR), so a phone or a PC webcam can read the other screen. */
-function QrScanner({ onCode, onClose }: { onCode(code: string): void; onClose(): void }) {
+export function QrScanner({ onCode, onClose }: { onCode(code: string): void; onClose(): void }) {
   const video = useRef<HTMLVideoElement>(null);
   const [error, setError] = useState('');
   const handler = useRef(onCode);
@@ -74,6 +74,7 @@ function QrScanner({ onCode, onClose }: { onCode(code: string): void; onClose():
   );
 }
 
+/** The old exchange of codes by hand, kept for when the relay cannot be reached. */
 export function SyncPanel({ initialOffer }: { initialOffer?: string }) {
   const repo = useRepo();
   const notify = useNotify();
@@ -108,8 +109,8 @@ export function SyncPanel({ initialOffer }: { initialOffer?: string }) {
   const waitingForAnswer = sync.role === 'offer' && sync.myCode;
 
   return (
-    <section className="panel" aria-labelledby="sync-heading">
-      <h2 id="sync-heading">端末間の同期</h2>
+    <details className="panel" open={!!initialOffer}>
+      <summary id="sync-heading">うまくつながらないとき：コードを手で受け渡して接続する</summary>
       <p className="muted small">
         メモはこの端末のブラウザ内に保存され、クラウドには送りません。両方の端末でShiOriを開いたまま、同じネットワーク上で直接（WebRTC）転送します。
       </p>
@@ -223,6 +224,6 @@ export function SyncPanel({ initialOffer }: { initialOffer?: string }) {
           {!devices?.length && <li className="muted small">まだありません</li>}
         </ul>
       </details>
-    </section>
+    </details>
   );
 }

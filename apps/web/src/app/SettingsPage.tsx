@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { formatBytes, formatDate, noteTitle } from '@shiori/core';
 import type { LayoutMode, RecallMode } from '@shiori/core';
@@ -11,6 +11,8 @@ import { downloadBlob, stamp } from './files';
 import { AiSection } from '../ai/AiSection';
 import { OceanContext } from '../ocean/actions';
 import { SyncPanel } from './SyncPanel';
+import { ConnectPanel } from './ConnectPanel';
+import { restartTutorial } from './Tutorial';
 import { requestPersistence } from './useDraft';
 
 export const CATEGORY_COLORS = ['#7d8f69', '#6f8592', '#9a7b6f', '#7f7493', '#6e8f86', '#a08c5b', '#8c6f7a', '#857f74'];
@@ -325,16 +327,30 @@ function DemoSection() {
   );
 }
 
-export function SettingsPage({ compact = false }: { compact?: boolean }) {
+/** onClose: how the surrounding sheet closes (PC); without it the phone goes back to writing. */
+export function SettingsPage({ compact = false, onClose }: { compact?: boolean; onClose?: () => void }) {
+  const navigate = useNavigate();
+  const repo = useRepo();
   const [params] = useSearchParams();
   const offer = params.get('o') ?? undefined;
+  const [relay] = useState(params.get('r') ?? undefined);
   useEffect(() => {
     // The pairing code is a secret: keep it out of the address bar and history.
-    if (offer) history.replaceState(null, '', `${location.pathname}#/settings`);
-  }, [offer]);
+    if (offer || relay) history.replaceState(null, '', `${location.pathname}#/settings`);
+  }, [offer, relay]);
   return (
     <div className="settings">
       <h1>設定・同期</h1>
+      <button type="button" className="link small" onClick={() =>
+          void restartTutorial(repo).then(() => {
+            // The guide points at the main screen, so settings must get out of its way.
+            if (onClose) onClose();
+            else void navigate('/');
+          })
+        }>
+        使い方の案内をもう一度見る
+      </button>
+      <ConnectPanel startWith={relay} />
       <SyncPanel initialOffer={offer} />
       {!compact && <AiSection />}
       <BackupSection />

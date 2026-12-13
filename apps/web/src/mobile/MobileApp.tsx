@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router';
-import { ArrowLeft, Mic, Plus, Search, Settings, Square } from 'lucide-react';
+import { ArrowLeft, Mic, MonitorSmartphone, Plus, Search, Settings, Square, Trash2 } from 'lucide-react';
 import { SearchIndex, formatDate, isSafeUrl, noteTitle } from '@shiori/core';
 import { STATUS_LABEL } from '@shiori/sync';
 import { AttachmentView, DemoBadge, FileChips, Logo, RichText, Snippet } from '../app/components';
 import { useAttachments, useBookmarks, useCategories, useNotes, useNotify, useRepo } from '../app/context';
 import { SettingsPage } from '../app/SettingsPage';
+import { ConnectPanel } from '../app/ConnectPanel';
+import { PHONE_STEPS, Tutorial } from '../app/Tutorial';
 import { useSyncView } from '../app/syncManager';
 import { useDraft } from '../app/useDraft';
 
@@ -100,9 +102,12 @@ function Compose() {
         <span className="m-logo" aria-hidden="true">
           <Logo size={22} />
         </span>
-        <button type="button" className="icon-button" onClick={() => navigate('/list?focus=1')} aria-label="検索・過去のメモ">
-          <Search size={22} />
-        </button>
+        <span className="m-head-tools">
+          <ConnectIcon />
+          <button type="button" className="icon-button" onClick={() => navigate('/list?focus=1')} aria-label="検索・過去のメモ">
+            <Search size={22} />
+          </button>
+        </span>
       </header>
       <textarea ref={area} className="m-text" value={draft.content} onChange={(e) => draft.setContent(e.target.value)} placeholder="思いついたことを" aria-label="メモの本文" />
       <FileChips files={draft.files} onRemove={draft.removeFile} />
@@ -189,7 +194,7 @@ function NoteList() {
       {sync.status !== 'synced' && <p className="muted small m-scope">この端末に保存されたメモから探します。まだ同期していない他の端末のメモは含まれません。</p>}
       <ol className="m-list">
         {hits.slice(0, limit).map(({ note, snippet }) => (
-          <li key={note.id}>
+          <li key={note.id} className="m-row">
             <Link to={`/note/${note.id}`}>
               <span>
                 <strong>{noteTitle(note, byNote.get(note.id))}</strong>
@@ -198,6 +203,7 @@ function NoteList() {
               <span className="muted small">{formatDate(note.createdAt)}</span>
               {snippet && <Snippet {...snippet} />}
             </Link>
+            <DeleteButton id={note.id} />
           </li>
         ))}
       </ol>
@@ -231,6 +237,7 @@ function NoteView() {
           <ArrowLeft size={22} />
         </button>
         <span className="muted small">{formatDate(note.createdAt)}</span>
+        <DeleteButton id={note.id} after={() => navigate(-1)} />
       </header>
       <h1>
         {noteTitle(note, files)} <DemoBadge note={note} />
@@ -250,14 +257,60 @@ export function MobileApp() {
   const box = useVisualViewport();
   return (
     <div className="mobile" style={box ? { height: box.height, transform: `translateY(${box.top}px)` } : undefined}>
+      <Tutorial steps={PHONE_STEPS} />
       <Routes>
         <Route path="/" element={<Compose />} />
         <Route path="/list" element={<NoteList />} />
         <Route path="/note/:id" element={<NoteView />} />
         <Route path="/settings" element={<div className="m-page"><Link to="/list" className="icon-button" aria-label="戻る"><ArrowLeft size={22} /></Link><SettingsPage compact /></div>} />
+        <Route
+          path="/connect"
+          element={
+            <div className="m-page">
+              <Link to="/" className="icon-button" aria-label="戻る">
+                <ArrowLeft size={22} />
+              </Link>
+              <ConnectPanel phone />
+            </div>
+          }
+        />
         <Route path="/pair" element={<div className="m-page"><SettingsPage compact /></div>} />
         <Route path="*" element={<Compose />} />
       </Routes>
     </div>
+  );
+}
+
+/** SPEC_EASE 03: one tap, no confirmation; the notice offers 元に戻す, and the trash keeps it. */
+function DeleteButton({ id, after }: { id: string; after?(): void }) {
+  const repo = useRepo();
+  const notify = useNotify();
+  return (
+    <button
+      type="button"
+      className="icon-button m-delete"
+      aria-label="削除"
+      onClick={() =>
+        void repo
+          .trashNote(id)
+          .then(() => {
+            notify('メモを削除しました', 'info', { label: '元に戻す', run: () => repo.restoreNote(id) });
+            after?.();
+          })
+          .catch((e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error'))
+      }
+    >
+      <Trash2 size={20} />
+    </button>
+  );
+}
+
+function ConnectIcon() {
+  const sync = useSyncView();
+  return (
+    <Link to="/connect" className="icon-button" aria-label={`PCと接続（${STATUS_LABEL[sync.status === 'preparing' ? 'connecting' : sync.status]}）`}>
+      <MonitorSmartphone size={22} />
+      <span className={`sync-dot sync-${sync.status}`} aria-hidden="true" />
+    </Link>
   );
 }

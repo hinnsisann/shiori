@@ -41,7 +41,9 @@ function decodeMessage(bytes: Uint8Array): { header: Record<string, unknown>; pa
 export class Link {
   private nextId = 1;
   private partial = new Map<number, { parts: Uint8Array[]; received: number; bytes: number }>();
-  onmessage: MessageHandler | null = null;
+  private listener: MessageHandler | null = null;
+  /** Messages decoded before the session attached its handler; delivered in order once it does. */
+  private early: [Record<string, unknown>, Uint8Array | null][] = [];
   onerror: ((error: Error) => void) | null = null;
 
   constructor(
@@ -117,9 +119,19 @@ export class Link {
     this.deliver(whole);
   }
 
+  get onmessage(): MessageHandler | null {
+    return this.listener;
+  }
+
+  set onmessage(handler: MessageHandler | null) {
+    this.listener = handler;
+    while (this.listener && this.early.length) this.listener(...this.early.shift()!);
+  }
+
   private deliver(bytes: Uint8Array) {
     const { header, payload } = decodeMessage(bytes);
-    this.onmessage?.(header, payload);
+    if (this.listener) this.listener(header, payload);
+    else this.early.push([header, payload]);
   }
 }
 

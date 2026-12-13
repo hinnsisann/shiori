@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { Repo } from '@shiori/storage';
 import { App } from './App';
 import { DEMO_DB, addDemoData, inDemoSpace } from './app/demo';
-import { initSync } from './app/syncManager';
+import { initSync, keepAsking, startReconnect } from './app/syncManager';
 import './styles.css';
 
 const root = createRoot(document.getElementById('root')!);
@@ -49,6 +49,8 @@ Repo.open(demo ? DEMO_DB : undefined)
   .then(async (repo) => {
     if (demo && !(await repo.db.notes.count())) await addDemoData(repo);
     initSync(repo);
+    // Paired devices find each other again; nothing is sent unless this device has been paired.
+    void startReconnect().then(() => keepAsking());
     root.render(
       <StrictMode>
         <App repo={repo} />

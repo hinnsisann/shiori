@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ConnectPanel } from '../app/ConnectPanel';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { X } from 'lucide-react';
 import { SearchIndex, compareNotes, formatDate, noteSummary, noteTitle } from '@shiori/core';
@@ -9,7 +10,7 @@ import { SettingsPage, TrashedWorkspaces } from '../app/SettingsPage';
 import { semanticSearch } from '../ai/engine';
 import { useOcean } from './actions';
 
-export type Panel = 'search' | 'catalog' | 'menu' | 'settings' | 'workspaces' | 'views' | null;
+export type Panel = 'search' | 'catalog' | 'menu' | 'settings' | 'workspaces' | 'views' | 'connect' | null;
 
 /** A temporary layer over the world; closing it returns focus to where it was (FIND-01). */
 function Sheet({ title, onClose, children, wide = false }: { title: string; onClose(): void; children: React.ReactNode; wide?: boolean }) {
@@ -290,10 +291,19 @@ export function ViewsPanel({ onClose, current, onGo }: { onClose(): void; curren
   );
 }
 
+/** SPEC_EASE 01: the PC's connect icon opens only this — the QR and the state. */
+export function ConnectSheet({ onClose }: { onClose(): void }) {
+  return (
+    <Sheet title="スマートフォンと接続" onClose={onClose}>
+      <ConnectPanel phone={false} />
+    </Sheet>
+  );
+}
+
 export function SettingsPanel({ onClose }: { onClose(): void }) {
   return (
     <Sheet title="設定" onClose={onClose} wide>
-      <SettingsPage />
+      <SettingsPage onClose={onClose} />
     </Sheet>
   );
 }
