@@ -1,5 +1,10 @@
 import { createContext, useContext } from 'react';
 import type { UndoEntry } from './undo';
+
+/** SPEC_STUDIO 1: three ways of looking at the same notes. */
+export type View = 'space' | 'synapse' | 'studio';
+export type StickySize = 'small' | 'normal' | 'large';
+export const STICKY_SCALE: Record<StickySize, number> = { small: 0.75, normal: 1, large: 1.6 };
 import type { World } from './useWorld';
 
 /** What the panels may ask the world to do; every move here is one the user chose. */
@@ -14,7 +19,15 @@ export interface OceanActions {
   startLink(itemId: string): void;
   pushUndo(entry: UndoEntry): void;
   /** Starts a workshop from these notes (Rev.2.2 07.3); with none, from a thought written in it. */
-  thinkHere(noteIds: string[], fromConceptId?: string): Promise<void>;
+  thinkHere(noteIds: string[], fromConceptId?: string): Promise<string | void>;
+  /** SPEC_STUDIO 4-2: a workshop with these notes on its bench, without leaving the current view; returns its id. */
+  startCraft(noteIds: string[]): Promise<string | void>;
+  /** SPEC_STUDIO 3-5 / 5: puts notes or a link on the current bench and shows it in the studio. */
+  sendToStudio(materials: { noteIds?: string[]; relationId?: string }): Promise<void>;
+  /** SPEC_STUDIO 2-2: the person's choice of a note's size in the space; the default stays readable. */
+  setStickySize(noteId: string, size: StickySize): Promise<void>;
+  /** Switches between the three ways of looking at the same notes. */
+  showView(view: View): void;
   /** Lays references to these notes in a workshop; returns how many were added (07.4). */
   addToWorkspace(workspaceId: string, noteIds: string[]): Promise<number>;
   /** Opens the place to write inside a workshop (07.1). */

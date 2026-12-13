@@ -1,5 +1,7 @@
 import {
   AUTO_RECIPE,
+  RELATION_LABELS,
+  relationKind,
   BUILTIN_FORMS,
   BUILTIN_RECIPES,
   CREATIVE_PROMPT_VERSION,
@@ -47,6 +49,13 @@ export async function allForms(repo: Repo): Promise<CreativeForm[]> {
 /** The text a material stands for, taken from the record as it is now (04.1). */
 export async function ingredientContent(repo: Repo, i: CreativeIngredient): Promise<string | null> {
   if (i.source.kind === 'text') return i.text?.trim() || null;
+  if (i.source.kind === 'relation') {
+    const r = await repo.db.relations.get(i.source.id ?? '');
+    if (!r || r.status === 'removed') return null;
+    const [a, b] = await repo.db.notes.bulkGet([r.sourceNoteId, r.targetNoteId]);
+    if (!a || !b || a.deletedAt || b.deletedAt) return null;
+    return `次の二つの記憶のつながり（${RELATION_LABELS[relationKind(r.type)]}）${r.reason ? `：${r.reason}` : ''}\n- ${a.body.slice(0, 600)}\n- ${b.body.slice(0, 600)}`;
+  }
   if (i.source.kind === 'concept') {
     const c = await repo.db.concepts.get(i.source.id ?? '');
     if (!c || c.deletedAt) return null;

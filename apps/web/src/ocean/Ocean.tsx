@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { Anchor, Ellipsis, Maximize, Minus, PencilRuler, Plus, Search, X } from 'lucide-react';
+import { Anchor, Ellipsis, Lightbulb, Maximize, Minus, PencilRuler, Plus, Search, Share2, Waypoints, X } from 'lucide-react';
 import {
   HARBOR_PLACEMENT,
   addIngredient,
@@ -51,7 +51,9 @@ import { NOTE_CARD } from '../app/workspaceOps';
 import { draftConcept, startAiRunner } from '../ai/engine';
 import { recoverRuns, startDiscovery } from '../ai/creative';
 import { OceanContext } from './actions';
-import type { OceanActions } from './actions';
+import type { OceanActions, StickySize, View } from './actions';
+import { STICKY_SCALE } from './actions';
+import { Minimap } from './Minimap';
 import { CameraStore } from './cameraStore';
 import { Composer } from './Composer';
 import { HARBOR_TITLE, ZONE_ROLE, drawWorld, hitFar, initialLod, isZone, nextLod } from './draw';
@@ -61,6 +63,8 @@ import { FocusNote } from './FocusNote';
 import { FocusWorkspace } from './FocusWorkspace';
 import { CardNode, ConceptNode, MemoryNode, WorkspaceLabel, ZoneHead } from './Nodes';
 import { CraftBench, craftOf } from './CraftBench';
+import { SynapseView } from '../views/SynapseView';
+import { StudioView, type StudioTarget } from '../views/StudioView';
 import { FocusCreative } from './FocusCreative';
 import type { NodeFlags } from './Nodes';
 import { CatalogPanel, SearchPanel, SettingsPanel, ViewsPanel, WorkspacesPanel } from './Overlays';
@@ -225,6 +229,10 @@ export function Ocean() {
   settingsRef.current = settings;
   // Everything the canvas needs, read inside animation frames without re-rendering React.
   const live = useRef({ world, lod, selected, focusId, encounters, highlight, showAllLinks: settings.showAllLinks, linkFrom });
+  const [view, setView] = useState<View>('space');
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const [studio, setStudio] = useState<StudioTarget>(null);
   const gesture = useRef<Gesture | null>(null);
   const pointers = useRef(new Map<number, Point>());
   const drag = useRef<{ ids: Set<string>; dx: number; dy: number } | null>(null);
@@ -680,7 +688,7 @@ export function Ocean() {
    * middle. No name or setting is asked for; the name comes from that note and can be changed.
    */
   const thinkHere = useCallback(
-    async (noteIds: string[], fromConceptId?: string) => {
+    async (noteIds: string[], fromConceptId?: string): Promise<string> => {
       const w = live.current.world;
       const focal = noteIds[0] ? w.notes.get(noteIds[0]) : undefined;
       const now = new Date().toISOString();
@@ -704,12 +712,14 @@ export function Ocean() {
       if (noteIds.length) {
         await openBench(workspace.id, noteIds);
         notify('作業場と作業台を用意し、選んだ記憶を材料にしました（記憶は元の場所のまま）。');
+        return workspace.id;
       } else {
         // 07.3-4: started from a new thought — the place to write opens in the middle of the workshop.
         fitZone(zone);
         setFocusId(null);
         setComposer({ at: { x: zone.x, y: zone.y + ZONE_HEAD / 2 }, mode: 'explicit', workspaceId: workspace.id, autoFocus: true });
       }
+      return workspace.id;
     },
     [repo, notify, viewCenter, fitZone, settings.lastWorkspaceId, openBench],
   );
@@ -801,17 +811,62 @@ export function Ocean() {
     else if (a !== b) notify('つなげられるのは記憶どうしです');
   };
 
+  /** Only the size changes; the centre, and so the place the person chose, stays. */
+  const setStickySize = useCallback(
+    async (noteId: string, size: StickySize) => {
+      const w = live.current.world;
+      const p = w.placements.get(`memory:${noteId}`);
+      const note = w.notes.get(noteId);
+      if (!p || !note) return;
+      const base = nodeSize(noteVariant(note, w.attachments.get(noteId) ?? []), note.body);
+      const next = { ...p, w: Math.round(base.w * STICKY_SCALE[size]), h: Math.round(base.h * STICKY_SCALE[size]), updatedAt: new Date().toISOString() };
+      await repo.db.placements.put(next);
+      undo.push({ label: '付箋の大きさ', undo: () => repo.db.placements.put(p).then(() => undefined), redo: () => repo.db.placements.put(next).then(() => undefined) });
+    },
+    [repo, undo],
+  );
+
+  /** SPEC_STUDIO 3-5 / 4-3: materials go on the bench of the workshop in use, or of a new one; notes are never copied. */
+  const sendToStudio = useCallback(
+    async ({ noteIds = [], relationId }: { noteIds?: string[]; relationId?: string }) => {
+      const w = live.current.world;
+      const relation = relationId ? w.relations.find((r) => r.id === relationId) : undefined;
+      let workspaceId = settings.lastWorkspaceId && w.workspaces.has(settings.lastWorkspaceId) ? settings.lastWorkspaceId : null;
+      const fresh = !workspaceId;
+      if (!workspaceId) workspaceId = await thinkHere(noteIds.length ? noteIds : relation ? [relation.sourceNoteId, relation.targetNoteId] : []);
+      else await openBench(workspaceId, noteIds, false);
+      if (relation) {
+        const ws = await repo.db.workspaces.get(workspaceId);
+        if (ws) {
+          const craft = craftOf(ws);
+          const ingredients = addIngredient(craft.ingredients, { id: uuid(), source: { kind: 'relation', id: relation.id, revisionId: relation.rev }, roles: [], roleConfirmedByHuman: false, addedBy: 'human', createdAt: new Date().toISOString() });
+          await repo.put('workspace', { ...ws, craft: { ...craft, ingredients } });
+        }
+      }
+      setStudio({ kind: 'bench', workspaceId });
+      setView('studio');
+      // A new workshop already said so when it was made.
+      if (!fresh) notify('構想スタジオの作業台に材料として加えました（元の記憶はそのまま）');
+    },
+    [repo, notify, settings.lastWorkspaceId, thinkHere, openBench],
+  );
+
   const actions: OceanActions = useMemo(
     () => ({
       world,
-      jumpTo,
+      // Going to a note always means seeing it where it lies, in the thought space.
+      jumpTo: (id, options) => (setView('space'), jumpTo(id, options)),
       focus: setFocusId,
       connect,
       disconnect,
       startLink,
       deleteWorkspace,
       pushUndo: (entry) => undo.push(entry),
-      thinkHere: (ids, conceptId) => thinkHere(ids, conceptId).catch((e) => notify(describeStorageError(e), 'error')),
+      thinkHere: (ids, conceptId) => (setView('space'), thinkHere(ids, conceptId).catch((e) => notify(describeStorageError(e), 'error'))),
+      startCraft: (ids) => thinkHere(ids).catch((e) => notify(describeStorageError(e), 'error')),
+      sendToStudio: (m) => sendToStudio(m).catch((e) => notify(describeStorageError(e), 'error')),
+      showView: setView,
+      setStickySize: (noteId, size) => setStickySize(noteId, size).catch((e) => notify(describeStorageError(e), 'error')),
       addToWorkspace: (id, ids) => addToWorkspace(id, ids).catch((e) => (notify(describeStorageError(e), 'error'), 0)),
       writeIn: (workspaceId) => {
         const zone = live.current.world.items.get(`workspace:${workspaceId}`);
@@ -824,7 +879,7 @@ export function Ocean() {
       openBench: (id, ids, show) => openBench(id, ids, show).catch((e) => notify(describeStorageError(e), 'error')),
       growConcept: (ids, ai, workspaceId) => growConcept(ids, ai, workspaceId).catch((e) => notify(e instanceof Error ? e.message : String(e), 'error')),
     }),
-    [world, jumpTo, connect, disconnect, startLink, deleteWorkspace, undo, thinkHere, addToWorkspace, rethink, fitZone, growConcept, notify, openBench],
+    [world, jumpTo, connect, disconnect, startLink, deleteWorkspace, undo, thinkHere, addToWorkspace, rethink, fitZone, growConcept, notify, openBench, sendToStudio, setStickySize],
   );
 
   const lastOffer = useRef(0);
@@ -1245,7 +1300,8 @@ export function Ocean() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.isComposing || e.defaultPrevented) return;
+      // The space's shortcuts belong to the space; the other views have their own controls.
+      if (e.isComposing || e.defaultPrevented || viewRef.current !== 'space') return;
       const key = e.key;
       const mod = e.ctrlKey || e.metaKey;
       if (mod && key.toLowerCase() === 'k') {
@@ -1436,6 +1492,8 @@ export function Ocean() {
       <div
         ref={root}
         className={`ocean lod-${lod}${linkFrom ? ' connecting' : ''}${focusId ? ' focusing' : ''}`}
+        // Hidden behind another view, the space takes no input and is not read out.
+        inert={view !== 'space'}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endGesture}
@@ -1616,6 +1674,8 @@ export function Ocean() {
           <button type="button" className="new-memo" onClick={openComposer} data-tip="記録（N／ダブルクリック）" aria-label="記録">
             <Plus size={22} />
           </button>
+          <div className="ocean-corner">
+          <Minimap world={world} store={store} />
           <div className="zoom" role="group" aria-label="拡大縮小">
             <button type="button" className="icon-button" onClick={() => store.zoomAt(store.size.width / 2, store.size.height / 2, store.cam.z / 1.25)} aria-label="縮小（−）">
               <Minus size={16} />
@@ -1627,6 +1687,7 @@ export function Ocean() {
               <Plus size={16} />
             </button>
           </div>
+          </div>
         </div>
 
         {linkFrom && (
@@ -1637,7 +1698,7 @@ export function Ocean() {
             </button>
           </div>
         )}
-        {focusPanel && (
+        {focusPanel && view === 'space' && (
           <div ref={focusBox} className="focus-box ui">
             {focusPanel}
           </div>
@@ -1681,6 +1742,22 @@ export function Ocean() {
         )}
         {!cameraReady && <p className="ocean-loading">読み込み中…</p>}
       </div>
+      <nav className="view-tabs ui" aria-label="見え方">
+        {(
+          [
+            ['space', '思考空間', Waypoints, '記憶を自由に置く'],
+            ['synapse', 'シナプス', Share2, '記憶どうしの関係を見る'],
+            ['studio', '構想スタジオ', Lightbulb, '記憶から形を作る'],
+          ] as const
+        ).map(([v, name, Icon, hint]) => (
+          <button key={v} type="button" className={view === v ? 'chosen' : ''} aria-current={view === v ? 'page' : undefined} onClick={() => setView(v)} title={hint}>
+            <Icon size={18} aria-hidden="true" />
+            <span>{name}</span>
+          </button>
+        ))}
+      </nav>
+      {view === 'synapse' && <SynapseView />}
+      {view === 'studio' && <StudioView target={studio} onOpen={setStudio} />}
     </OceanContext.Provider>
   );
 }

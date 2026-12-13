@@ -14,6 +14,11 @@ const SHOWN_INGREDIENTS = 5;
 
 export function ingredientLabel(world: ReturnType<typeof useOcean>['world'], i: CreativeIngredient): string {
   if (i.source.kind === 'text') return i.text ?? '';
+  if (i.source.kind === 'relation') {
+    const r = world.relations.find((x) => x.id === i.source.id);
+    const t = (id: string) => (world.notes.get(id) ? noteTitle(world.notes.get(id)!, world.attachments.get(id)).slice(0, 10) : '？');
+    return r ? `つながり：${t(r.sourceNoteId)} — ${t(r.targetNoteId)}` : '（解除されたつながり）';
+  }
   if (i.source.kind === 'concept') return `構想：${world.concepts.get(i.source.id ?? '')?.name ?? '（見つからない構想）'}`;
   const n = world.notes.get(i.source.id ?? '');
   if (!n) return '（ゴミ箱または削除された記憶）';
@@ -27,7 +32,8 @@ export const craftOf = (w: Workspace): CraftState => w.craft ?? emptyCraft();
  * Rev.2.3 03.1 / 04: the bench of a workshop, a surface in its zone. Materials, a way of
  * combining, a form, then what came out — each visible at once and changeable on its own.
  */
-export function CraftBench({ item, workspace }: { item: Item; workspace: Workspace }) {
+/** With `item` the bench lies in the world; without it, it is shown in the studio at its own size. */
+export function CraftBench({ item, workspace }: { item?: Item; workspace: Workspace }) {
   const repo = useRepo();
   const notify = useNotify();
   const settings = useSettings();
@@ -126,7 +132,7 @@ export function CraftBench({ item, workspace }: { item: Item; workspace: Workspa
   const portal = (node: React.ReactNode) => createPortal(node, document.body);
 
   return (
-    <section className="bench ui" data-item={item.id} aria-label={`作業台 ${workspace.name}`} style={{ left: item.x - item.w / 2, top: item.y - item.h / 2, width: item.w, height: item.h }}>
+    <section className={item ? 'bench ui' : 'bench bench-inline ui'} data-item={item?.id} aria-label={`作業台 ${workspace.name}`} style={item ? { left: item.x - item.w / 2, top: item.y - item.h / 2, width: item.w, height: item.h } : undefined}>
       <header className="bench-head">
         <h3>作業台</h3>
         <span className="muted small">{blocked ? 'AI なし — 自分で組み合わせて書けます' : humanOnly ? `人間中心：AI（${settings.ai.llmModel}）は「組み合わせる」を押したときだけ` : `AI：${settings.ai.llmModel}`}</span>

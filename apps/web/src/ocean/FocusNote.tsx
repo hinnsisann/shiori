@@ -411,7 +411,7 @@ export function FocusNote({ note, itemId, onClose }: { note: Note; itemId?: stri
   const repo = useRepo();
   const notify = useNotify();
   const settings = useSettings();
-  const { world, connect, startLink, thinkHere, addToWorkspace, growConcept, openBench } = useOcean();
+  const { world, connect, startLink, thinkHere, addToWorkspace, growConcept, openBench, sendToStudio, showView, setStickySize } = useOcean();
   // 04.2: the workshop in use is the last one visited; without one, a new workshop is started.
   const current = settings.lastWorkspaceId ? world.workspaces.get(settings.lastWorkspaceId) : undefined;
   const editor = useNoteEditor(note);
@@ -503,6 +503,20 @@ export function FocusNote({ note, itemId, onClose }: { note: Note; itemId?: stri
                 <button type="button" role="menuitem" onClick={() => run(() => thinkHere([note.id]))}>
                   ここから考える（新しい作業場）
                 </button>
+                <button type="button" role="menuitem" onClick={() => run(() => sendToStudio({ noteIds: [note.id] }))}>
+                  構想スタジオで使う
+                </button>
+                <button type="button" role="menuitem" onClick={() => (setMenu(false), showView('synapse'))}>
+                  シナプスで見る
+                </button>
+                <span className="menu-row" role="group" aria-label="付箋の大きさ">
+                  付箋の大きさ：
+                  {(['small', 'normal', 'large'] as const).map((s) => (
+                    <button key={s} type="button" role="menuitem" onClick={() => run(() => setStickySize(note.id, s))}>
+                      {{ small: '小', normal: '標準', large: '大' }[s]}
+                    </button>
+                  ))}
+                </span>
                 {[...world.workspaces.values()].map((w) => (
                   <button key={w.id} type="button" role="menuitem" onClick={() => run(() => addToWorkspace(w.id, [note.id]).then((n) => notify(n ? `作業場「${w.name}」に参照を置きました` : 'すでに置かれています')))}>
                     作業場「{w.name}」に置く

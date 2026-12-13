@@ -79,20 +79,21 @@ export const MemoryNode = memo(function MemoryNode({ item, note, files, flags }:
   const other = !image && !audio ? files[0] : undefined;
   const text = note.body.trim();
   const title = noteTitle(note, files);
-  // A title the user set is shown above the text; one derived from the text is not repeated (NOTE-03).
-  const heading = note.titleOverride ? title : null;
+  // SPEC_STUDIO 2-2: a sticky note — its title, then the start of the rest, then when it was
+  // written. A title taken from the first line is not repeated in the text below it.
+  const rest = note.titleOverride ? text : text.split('\n').slice(1).join('\n').trim() || (title === text ? '' : text);
   return (
-    <div className={cls(`node node-${item.variant}`, flags)} style={box(item)} data-item={item.id} role="button" tabIndex={-1} aria-label={`${title}（${formatDate(note.createdAt, false)}）`}>
+    <div className={cls(`node sticky node-${item.variant}`, flags)} style={box(item)} data-item={item.id} role="button" tabIndex={-1} aria-label={`${title}（${formatDate(note.createdAt, false)}）`}>
+      {image && <Thumb attachment={image} />}
+      {audio && <Waveform hash={audio.sha256} name={audio.name} />}
+      {other && <span className="node-file">{other.name}</span>}
+      <div className="node-heading">{title}</div>
+      {rest && <div className="node-text">{rest.length > EXCERPT_CHARS ? `${rest.slice(0, EXCERPT_CHARS)}…` : rest}</div>}
       <div className="node-date">
         {formatDate(note.createdAt, false)}
         {note.demo && <span className="node-tag">デモ</span>}
         {flags.bookmarked && <span className="node-mark" aria-label="栞">栞</span>}
       </div>
-      {image && <Thumb attachment={image} />}
-      {audio && <Waveform hash={audio.sha256} name={audio.name} />}
-      {other && <span className="node-file">{other.name}</span>}
-      {heading && <div className="node-heading">{heading}</div>}
-      {text && <div className="node-text">{text.length > EXCERPT_CHARS ? `${text.slice(0, EXCERPT_CHARS)}…` : text}</div>}
     </div>
   );
 });

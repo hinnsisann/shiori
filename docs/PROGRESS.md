@@ -4,6 +4,8 @@
 
 ## 現在地
 
+**2026-12-13**：[SPEC_STUDIO.md](SPEC_STUDIO.md)（思考空間・シナプス・構想スタジオ）を実装し、ローカルにコミットした（未 push）。左のタブで同じデータの 3 つの見え方を切り替える。記憶は付箋。シナプスは接続を線の形で示す関係の地図（承認・拒否・種類と理由の編集・手動接続・解除）。構想スタジオはホーム・作業台・構想の編集。未実装：外部情報の探索、PDF 出力。未確認：AI 候補の承認の画面操作、大量データでの速度、実機、初心者評価。
+
 **2026-12-12**：技術仕様 [CREATIVE_CRAFTING_SPEC_2.3.md](CREATIVE_CRAFTING_SPEC_2.3.md) を採用し、先行実装との差分（形式別 Ready、成果物名と JSON、必須材料、部分採用、AI 形式変換、この思考を材料にする、構想・創作準備の表示、生成器の一覧、探索の上限と公平性）を実装し、447e0aa として push・GitHub Pages に公開した（公開版のバンドルがローカルのビルドと sha256 で一致）。受け入れ試験は CREATIVE_TEST_REPORT.md の先頭。**Creative Crafting 全体はまだ完成ではない**：Phase 7（MIDI・SVG・画像・音声の生成器）は未実装、実機・IME・初心者評価は未実施。
 
 **Rev.2.3 Creative Crafting** を Phase 0〜7 まで実装し、b1ae600 として push・GitHub Pages に公開した（公開版のバンドルがローカルのビルドと sha256 で一致）。仕様 [CREATIVE_CRAFTING_REV_2_3.md](CREATIVE_CRAFTING_REV_2_3.md)、記録 [REV2.3_PHASES.md](REV2.3_PHASES.md)、試験 [CREATIVE_TEST_REPORT.md](CREATIVE_TEST_REPORT.md)（71 項目：PASS 66（多くは範囲つき）、NOT RUN 5）。

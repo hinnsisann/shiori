@@ -251,7 +251,8 @@ export const DIRECTIONS: [CreativeDirection, string, string][] = [
 ];
 
 export interface IngredientSource {
-  kind: 'memory' | 'concept' | 'text';
+  /** SPEC_STUDIO 4-3: a link found in the synapse view can be a material too. */
+  kind: 'memory' | 'concept' | 'text' | 'relation';
   /** Note or concept id; null for words written only on the bench. */
   id: string | null;
   revisionId: string | null;

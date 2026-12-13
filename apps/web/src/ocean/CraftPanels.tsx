@@ -51,7 +51,7 @@ export function IngredientSheet({ workspace, onClose }: { workspace: Workspace; 
   const notify = useNotify();
   const settings = useSettings();
   const { world } = useOcean();
-  const [tab, setTab] = useState<'search' | 'here' | 'hint' | 'concept' | 'write' | 'excerpt'>('search');
+  const [tab, setTab] = useState<'search' | 'here' | 'hint' | 'concept' | 'relation' | 'write' | 'excerpt'>('search');
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [own, setOwn] = useState('');
   const [busy, setBusy] = useState(false);
@@ -89,6 +89,7 @@ export function IngredientSheet({ workspace, onClose }: { workspace: Workspace; 
     ['here', 'この作業場から'],
     ['hint', '候補'],
     ['concept', '構想'],
+    ['relation', 'つながり'],
     ['write', '自分で書く'],
     ['excerpt', '一部だけ使う'],
   ];
@@ -180,6 +181,22 @@ export function IngredientSheet({ workspace, onClose }: { workspace: Workspace; 
             </li>
           ))}
           {!world.concepts.size && <li className="muted small">構想はまだありません。</li>}
+        </ul>
+      )}
+      {tab === 'relation' && (
+        <ul className="plain">
+          {world.relations.map((r) => {
+            const t = (id: string) => (world.notes.get(id) ? noteTitle(world.notes.get(id)!, world.attachments.get(id)).slice(0, 18) : '？');
+            return (
+              <li key={r.id}>
+                {t(r.sourceNoteId)} — {t(r.targetNoteId)}{' '}
+                <button type="button" className="link small" onClick={() => void add([{ source: { kind: 'relation', id: r.id, revisionId: r.rev }, roles: [] }])}>
+                  加える
+                </button>
+              </li>
+            );
+          })}
+          {!world.relations.length && <li className="muted small">まだ接続がありません。シナプスや記憶の「つなげる」で作れます。</li>}
         </ul>
       )}
       {tab === 'write' && (
