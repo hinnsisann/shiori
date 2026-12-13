@@ -7,7 +7,7 @@ import { NotePicker } from '../app/components';
 import { useNotify, useRepo, useSettings } from '../app/context';
 import { aiBlocked, transformConcept } from '../ai/creative';
 import { useOcean } from './actions';
-import { History, PackageView } from './FocusConcept';
+import { ConceptTimeline, History, PackageView } from './FocusConcept';
 
 const COMMON_FILES = ['SOURCE_MEMORIES.md', 'NEXT_STEPS.md', 'OPEN_QUESTIONS.md'];
 
@@ -407,6 +407,7 @@ export function FocusCreative({ concept, startGo = false, onClose }: { concept: 
             )
           )}
         </div>
+        <ConceptTimeline concept={concept} />
         <History concept={concept} />
       </section>
     </div>

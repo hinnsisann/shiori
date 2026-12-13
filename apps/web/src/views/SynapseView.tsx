@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import { RELATION_LABELS, RELATION_TYPES, formatDate, noteTitle, relationKind } from '@shiori/core';
+import { RELATION_LABELS, RELATION_TYPES, daysApart, formatDate, noteTitle, relationKind } from '@shiori/core';
 import type { AiCandidate, Relation, RelationKind } from '@shiori/core';
 import { useNotify, useRepo } from '../app/context';
 import { useOcean } from '../ocean/actions';
@@ -401,9 +401,12 @@ function AccessibleList({ relations, candidates, title, onPick }: { relations: R
 }
 
 function NodePanel({ id, title, relations, candidates, onPick, onEdit, onLink, onClose }: { id: string; title(id: string): string; relations: Relation[]; candidates: AiCandidate[]; onPick(p: Chosen): void; onEdit(): void; onLink(): void; onClose(): void }) {
-  const { world, jumpTo, sendToStudio } = useOcean();
+  const { world, jumpTo, sendToStudio, showInCalendar } = useOcean();
   const note = world.notes.get(id);
   if (!note) return null;
+  // SPEC_CALENDAR 6: written at about the same time is not the same as related; shown apart.
+  const linked = new Set(relations.flatMap((r) => (r.sourceNoteId === id ? [r.targetNoteId] : r.targetNoteId === id ? [r.sourceNoteId] : [])));
+  const sameTime = [...world.notes.values()].filter((n) => n.id !== id && !linked.has(n.id) && daysApart(n.createdAt, note.createdAt) <= 3).sort((a, b) => daysApart(a.createdAt, note.createdAt) - daysApart(b.createdAt, note.createdAt)).slice(0, 5);
   const mine = relations.filter((r) => r.sourceNoteId === id || r.targetNoteId === id);
   const proposed = candidates.filter((c) => c.sourceId === id || c.targetId === id);
   return (
@@ -415,6 +418,13 @@ function NodePanel({ id, title, relations, candidates, onPick, onEdit, onLink, o
         </button>
       </header>
       <h3>{title(id)}</h3>
+      <p className="small muted">
+        作成 {formatDate(note.createdAt)}
+        {note.updatedAt !== note.createdAt ? `・最終更新 ${formatDate(note.updatedAt)}` : ''}{' '}
+        <button type="button" className="link small" onClick={() => showInCalendar(id)}>
+          カレンダーで見る
+        </button>
+      </p>
       <p className="syn-excerpt">{note.body.slice(0, 160)}</p>
       <div className="row">
         <button type="button" className="primary" onClick={onEdit}>
@@ -439,6 +449,10 @@ function NodePanel({ id, title, relations, candidates, onPick, onEdit, onLink, o
               <button type="button" className="link" onClick={() => onPick({ kind: 'relation', id: r.id })}>
                 {RELATION_LABELS[relationKind(r.type)]}：{title(other).slice(0, 24)}
               </button>
+              <span className="muted">
+                {' '}
+                {relationKind(r.type) === 'evolution' ? `${daysApart(note.createdAt, world.notes.get(other)?.createdAt ?? note.createdAt)}日かけて発展` : `書いた日の差 ${daysApart(note.createdAt, world.notes.get(other)?.createdAt ?? note.createdAt)}日`}
+              </span>
             </li>
           );
         })}
@@ -454,6 +468,21 @@ function NodePanel({ id, title, relations, candidates, onPick, onEdit, onLink, o
         })}
         {!mine.length && !proposed.length && <li className="muted">まだどこともつながっていません。それでもかまいません。</li>}
       </ul>
+      {!!sameTime.length && (
+        <>
+          <h4 className="small">同じ時期（前後 3 日）に書いた記憶 — 内容のつながりとは別</h4>
+          <ul className="plain small">
+            {sameTime.map((n) => (
+              <li key={n.id}>
+                <span className="muted">{formatDate(n.createdAt, false)}</span>{' '}
+                <button type="button" className="link" onClick={() => onPick({ kind: 'node', ids: [n.id] })}>
+                  {title(n.id).slice(0, 26)}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </div>
   );
 }

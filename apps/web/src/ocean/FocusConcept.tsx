@@ -409,6 +409,66 @@ export function FocusConcept({ concept, startGo = false, onClose }: { concept: C
           <History concept={concept} />
         </div>
       )}
+      {!more && (
+        <ConceptTimeline concept={concept} />
+      )}
     </div>
+  );
+}
+
+/**
+ * SPEC_CALENDAR 7: how a concept came about — when its notes were written, when it was made,
+ * each change, its package and its start — from records that already exist. Nothing here asks
+ * for progress; a concept left alone simply stops gaining entries.
+ */
+export function ConceptTimeline({ concept }: { concept: Concept }) {
+  const repo = useRepo();
+  const { world, jumpTo } = useOcean();
+  const history = useLiveQuery(() => repo.history(concept.id), [repo, concept.rev]) ?? [];
+  const events: { at: string; text: string; noteId?: string }[] = [];
+  for (const id of concept.sourceNoteIds) {
+    const n = world.notes.get(id);
+    if (n) events.push({ at: n.createdAt, text: `材料の記憶を記録：${noteTitle(n, world.attachments.get(id)).slice(0, 28)}`, noteId: id });
+  }
+  const versions = history.filter((c) => c.record).map((c) => ({ at: c.at, record: c.record as Concept }));
+  versions.forEach(({ at, record }, i) => {
+    const prev = versions[i - 1]?.record;
+    if (!prev) return void events.push({ at, text: '構想を作成' });
+    const changes = [
+      prev.status !== record.status ? `状態を「${record.status === 'started' ? '開始済み' : record.status === 'paused' ? '保留' : record.status === 'candidate' ? '提案' : '育成中'}」に` : '',
+      prev.name !== record.name ? '名前' : '',
+      prev.summary !== record.summary ? '核心' : '',
+      JSON.stringify(prev.blocks ?? prev.sections) !== JSON.stringify(record.blocks ?? record.sections) ? '中身' : '',
+      prev.sourceNoteIds.length !== record.sourceNoteIds.length ? '材料' : '',
+      JSON.stringify(prev.firstAction) !== JSON.stringify(record.firstAction) ? '最初の一歩' : '',
+    ].filter(Boolean);
+    if (changes.length) events.push({ at, text: `更新：${changes.join('・')}` });
+  });
+  if (concept.creativeLaunch) events.push({ at: concept.creativeLaunch.preparedAt, text: '資料を作成' });
+  if (concept.launch) events.push({ at: concept.launch.preparedAt, text: '開始資料を作成' });
+  if (concept.startedAt) events.push({ at: concept.startedAt, text: '開始' });
+  events.sort((a, b) => a.at.localeCompare(b.at));
+  if (!events.length) return null;
+  const span = events.length > 1 ? Math.round((Date.parse(events.at(-1)!.at) - Date.parse(events[0].at)) / 86_400_000) : 0;
+  return (
+    <details className="focus-section">
+      <summary className="small">
+        この構想の歩み（{events.length}）{span ? `・最初の記録から ${span} 日` : ''}
+      </summary>
+      <ol className="plain small timeline">
+        {events.map((e, i) => (
+          <li key={i}>
+            <span className="muted">{formatDate(e.at)}</span>{' '}
+            {e.noteId ? (
+              <button type="button" className="link" onClick={() => jumpTo(`memory:${e.noteId}`)}>
+                {e.text}
+              </button>
+            ) : (
+              e.text
+            )}
+          </li>
+        ))}
+      </ol>
+    </details>
   );
 }

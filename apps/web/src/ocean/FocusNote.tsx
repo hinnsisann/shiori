@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Bookmark, BookmarkCheck, Ellipsis, Link2, Plus, X } from 'lucide-react';
-import { RELATION_LABELS, formatDate, noteTitle, relationKind } from '@shiori/core';
+import { RELATION_LABELS, formatDate, noteTitle, relationKind, neighbours } from '@shiori/core';
 import type { AiCandidate, Change, Note } from '@shiori/core';
 import { describeStorageError } from '@shiori/storage';
 import { AttachmentView, NotePicker, RichText } from '../app/components';
@@ -411,7 +411,7 @@ export function FocusNote({ note, itemId, onClose }: { note: Note; itemId?: stri
   const repo = useRepo();
   const notify = useNotify();
   const settings = useSettings();
-  const { world, connect, startLink, thinkHere, addToWorkspace, growConcept, openBench, sendToStudio, showView, setStickySize } = useOcean();
+  const { world, connect, startLink, thinkHere, addToWorkspace, growConcept, openBench, sendToStudio, showView, showInCalendar, setStickySize } = useOcean();
   // 04.2: the workshop in use is the last one visited; without one, a new workshop is started.
   const current = settings.lastWorkspaceId ? world.workspaces.get(settings.lastWorkspaceId) : undefined;
   const editor = useNoteEditor(note);
@@ -508,6 +508,9 @@ export function FocusNote({ note, itemId, onClose }: { note: Note; itemId?: stri
                 </button>
                 <button type="button" role="menuitem" onClick={() => (setMenu(false), showView('synapse'))}>
                   シナプスで見る
+                </button>
+                <button type="button" role="menuitem" onClick={() => (setMenu(false), showInCalendar(note.id))}>
+                  カレンダーでこの日を見る
                 </button>
                 <span className="menu-row" role="group" aria-label="付箋の大きさ">
                   付箋の大きさ：
@@ -656,6 +659,7 @@ export function FocusNote({ note, itemId, onClose }: { note: Note; itemId?: stri
       {extra === 'around' && <AroundThen note={note} />}
       <Links note={note} />
       <CreativeUses note={note} />
+      <Neighbours note={note} />
     </div>
   );
 }
@@ -691,5 +695,37 @@ function CreativeUses({ note }: { note: Note }) {
         材料として使われた {count('used')} 回・AI の探索の起点 {count('explored')} 回。これは創作での使われ方で、あなたが思い出した記録とは別です。
       </p>
     </section>
+  );
+}
+
+/**
+ * SPEC_CALENDAR 4-1: what was written just before and after this note — by time only, which
+ * says nothing about whether they are related. A few at first; more on request.
+ */
+function Neighbours({ note }: { note: Note }) {
+  const { world, jumpTo } = useOcean();
+  const [count, setCount] = useState(2);
+  const { before, after } = neighbours([...world.notes.values()], note.id, count);
+  if (!before.length && !after.length) return null;
+  const row = (n: Note) => (
+    <li key={n.id}>
+      <span className="muted">{formatDate(n.createdAt)}</span>{' '}
+      <button type="button" className="link" onClick={() => jumpTo(`memory:${n.id}`)}>
+        {noteTitle(n, world.attachments.get(n.id)).slice(0, 32)}
+      </button>
+    </li>
+  );
+  return (
+    <details className="focus-section">
+      <summary className="small">前後に書いた記録（時間順）</summary>
+      <ul className="plain small">
+        {before.map(row)}
+        <li className="muted">― この記憶（{formatDate(note.createdAt)}）―</li>
+        {after.map(row)}
+      </ul>
+      <button type="button" className="link small" onClick={() => setCount(count + 3)}>
+        前後をもう少し
+      </button>
+    </details>
   );
 }

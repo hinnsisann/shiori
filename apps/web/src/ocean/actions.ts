@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react';
 import type { UndoEntry } from './undo';
 
 /** SPEC_STUDIO 1: three ways of looking at the same notes. */
-export type View = 'space' | 'synapse' | 'studio';
+export type View = 'space' | 'synapse' | 'studio' | 'calendar';
 export type StickySize = 'small' | 'normal' | 'large';
 export const STICKY_SCALE: Record<StickySize, number> = { small: 0.75, normal: 1, large: 1.6 };
 import type { World } from './useWorld';
@@ -26,7 +26,9 @@ export interface OceanActions {
   sendToStudio(materials: { noteIds?: string[]; relationId?: string }): Promise<void>;
   /** SPEC_STUDIO 2-2: the person's choice of a note's size in the space; the default stays readable. */
   setStickySize(noteId: string, size: StickySize): Promise<void>;
-  /** Switches between the three ways of looking at the same notes. */
+  /** SPEC_CALENDAR 5: opens the calendar on the day a note was written, with that note open. */
+  showInCalendar(noteId: string): void;
+  /** Switches between the ways of looking at the same notes. */
   showView(view: View): void;
   /** Lays references to these notes in a workshop; returns how many were added (07.4). */
   addToWorkspace(workspaceId: string, noteIds: string[]): Promise<number>;

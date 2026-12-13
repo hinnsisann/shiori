@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { Anchor, Ellipsis, Lightbulb, Maximize, Minus, PencilRuler, Plus, Search, Share2, Waypoints, X } from 'lucide-react';
+import { Anchor, CalendarDays, Ellipsis, Lightbulb, Maximize, Minus, PencilRuler, Plus, Search, Share2, Waypoints, X } from 'lucide-react';
 import {
   HARBOR_PLACEMENT,
   addIngredient,
+  noteDay,
   conceptNodeSize,
   placeBench,
   uuid,
@@ -65,6 +66,7 @@ import { CardNode, ConceptNode, MemoryNode, WorkspaceLabel, ZoneHead } from './N
 import { CraftBench, craftOf } from './CraftBench';
 import { SynapseView } from '../views/SynapseView';
 import { StudioView, type StudioTarget } from '../views/StudioView';
+import { CalendarView, type CalendarTarget } from '../views/CalendarView';
 import { FocusCreative } from './FocusCreative';
 import type { NodeFlags } from './Nodes';
 import { CatalogPanel, SearchPanel, SettingsPanel, ViewsPanel, WorkspacesPanel } from './Overlays';
@@ -233,6 +235,7 @@ export function Ocean() {
   const viewRef = useRef(view);
   viewRef.current = view;
   const [studio, setStudio] = useState<StudioTarget>(null);
+  const [calendar, setCalendar] = useState<CalendarTarget>(null);
   const gesture = useRef<Gesture | null>(null);
   const pointers = useRef(new Map<number, Point>());
   const drag = useRef<{ ids: Set<string>; dx: number; dy: number } | null>(null);
@@ -866,6 +869,12 @@ export function Ocean() {
       startCraft: (ids) => thinkHere(ids).catch((e) => notify(describeStorageError(e), 'error')),
       sendToStudio: (m) => sendToStudio(m).catch((e) => notify(describeStorageError(e), 'error')),
       showView: setView,
+      showInCalendar: (noteId) => {
+        const note = live.current.world.notes.get(noteId);
+        if (!note) return;
+        setCalendar({ day: noteDay(note), noteId });
+        setView('calendar');
+      },
       setStickySize: (noteId, size) => setStickySize(noteId, size).catch((e) => notify(describeStorageError(e), 'error')),
       addToWorkspace: (id, ids) => addToWorkspace(id, ids).catch((e) => (notify(describeStorageError(e), 'error'), 0)),
       writeIn: (workspaceId) => {
@@ -1748,6 +1757,7 @@ export function Ocean() {
             ['space', '思考空間', Waypoints, '記憶を自由に置く'],
             ['synapse', 'シナプス', Share2, '記憶どうしの関係を見る'],
             ['studio', '構想スタジオ', Lightbulb, '記憶から形を作る'],
+            ['calendar', 'カレンダー', CalendarDays, 'いつ書いたかから記憶をたどる'],
           ] as const
         ).map(([v, name, Icon, hint]) => (
           <button key={v} type="button" className={view === v ? 'chosen' : ''} aria-current={view === v ? 'page' : undefined} onClick={() => setView(v)} title={hint}>
@@ -1758,6 +1768,7 @@ export function Ocean() {
       </nav>
       {view === 'synapse' && <SynapseView />}
       {view === 'studio' && <StudioView target={studio} onOpen={setStudio} />}
+      {view === 'calendar' && <CalendarView target={calendar} onTarget={setCalendar} />}
     </OceanContext.Provider>
   );
 }
