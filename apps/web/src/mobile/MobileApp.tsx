@@ -5,7 +5,7 @@ import { SearchIndex, formatDate, isSafeUrl, noteTitle } from '@shiori/core';
 import { STATUS_LABEL } from '@shiori/sync';
 import { AttachmentView, DemoBadge, FileChips, Logo, RichText, Snippet } from '../app/components';
 import { useAttachments, useBookmarks, useCategories, useNotes, useNotify, useRepo } from '../app/context';
-import { SettingsPage } from '../app/SettingsPage';
+import { SettingsPage, TrashSection } from '../app/SettingsPage';
 import { ConnectPanel } from '../app/ConnectPanel';
 import { PHONE_STEPS, Tutorial } from '../app/Tutorial';
 import { useSyncView } from '../app/syncManager';
@@ -107,6 +107,9 @@ function Compose() {
           <button type="button" className="icon-button" onClick={() => navigate('/list?focus=1')} aria-label="検索・過去のメモ">
             <Search size={22} />
           </button>
+          <Link to="/settings" className="icon-button" aria-label="設定">
+            <Settings size={22} />
+          </Link>
         </span>
       </header>
       <textarea ref={area} className="m-text" value={draft.content} onChange={(e) => draft.setContent(e.target.value)} placeholder="思いついたことを" aria-label="メモの本文" />
@@ -153,6 +156,16 @@ const PAGE = 50;
 /** Query and scroll survive opening a note and coming back (UI_UX 12); kept in memory, never in the URL. */
 const listState = { query: '', limit: PAGE, scroll: 0 };
 
+/** Settings and the trash open from more than one screen; back returns to the one they came from. */
+function BackButton() {
+  const navigate = useNavigate();
+  return (
+    <button type="button" className="icon-button" aria-label="戻る" onClick={() => (history.length > 1 ? navigate(-1) : navigate('/'))}>
+      <ArrowLeft size={22} />
+    </button>
+  );
+}
+
 function NoteList() {
   const notes = useNotes();
   const { byNote } = useAttachments();
@@ -186,6 +199,9 @@ function NoteList() {
           <ArrowLeft size={22} />
         </Link>
         <input type="search" className="m-search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="過去のメモを検索" aria-label="過去のメモを検索" autoFocus={params.has('focus')} />
+        <Link to="/trash" className="icon-button" aria-label="ゴミ箱">
+          <Trash2 size={22} />
+        </Link>
         <Link to="/settings" className="icon-button" aria-label={`設定・同期（${STATUS_LABEL[sync.status === 'preparing' ? 'connecting' : sync.status]}）`}>
           <Settings size={22} />
           <span className={`sync-dot sync-${sync.status}`} aria-hidden="true" />
@@ -262,7 +278,16 @@ export function MobileApp() {
         <Route path="/" element={<Compose />} />
         <Route path="/list" element={<NoteList />} />
         <Route path="/note/:id" element={<NoteView />} />
-        <Route path="/settings" element={<div className="m-page"><Link to="/list" className="icon-button" aria-label="戻る"><ArrowLeft size={22} /></Link><SettingsPage compact /></div>} />
+        <Route path="/settings" element={<div className="m-page"><BackButton /><SettingsPage compact /></div>} />
+        <Route
+          path="/trash"
+          element={
+            <div className="m-page">
+              <BackButton />
+              <TrashSection />
+            </div>
+          }
+        />
         <Route
           path="/connect"
           element={

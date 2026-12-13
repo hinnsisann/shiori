@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { Anchor, CalendarDays, Ellipsis, Lightbulb, Smartphone, Maximize, Minus, PencilRuler, Plus, Search, Share2, Waypoints, X } from 'lucide-react';
+import { Anchor, CalendarDays, Ellipsis, Lightbulb, Smartphone, Maximize, Minus, PencilRuler, Plus, Search, Settings, Share2, Trash2, Waypoints, X } from 'lucide-react';
 import {
   HARBOR_PLACEMENT,
   addIngredient,
@@ -71,7 +71,7 @@ import { StudioView, type StudioTarget } from '../views/StudioView';
 import { CalendarView, type CalendarTarget } from '../views/CalendarView';
 import { FocusCreative } from './FocusCreative';
 import type { NodeFlags } from './Nodes';
-import { CatalogPanel, ConnectSheet, SearchPanel, SettingsPanel, ViewsPanel, WorkspacesPanel } from './Overlays';
+import { CatalogPanel, ConnectSheet, SearchPanel, SettingsPanel, TrashSheet, ViewsPanel, WorkspacesPanel } from './Overlays';
 import type { Panel } from './Overlays';
 import { UndoStack } from './undo';
 import { useWorld } from './useWorld';
@@ -1762,16 +1762,6 @@ export function Ocean() {
             />
           </div>
         )}
-        {panel === 'settings' && (
-          <div className="ui">
-            <SettingsPanel onClose={closePanel} />
-          </div>
-        )}
-        {panel === 'connect' && (
-          <div className="ui">
-            <ConnectSheet onClose={closePanel} />
-          </div>
-        )}
         {!cameraReady && <p className="ocean-loading">読み込み中…</p>}
       </div>
       <nav className="view-tabs ui" aria-label="見え方">
@@ -1788,7 +1778,24 @@ export function Ocean() {
             <span>{name}</span>
           </button>
         ))}
+        <span className="view-tabs-gap" aria-hidden="true" />
+        <button type="button" className={panel === 'trash' ? 'chosen' : ''} onClick={() => setPanel(panel === 'trash' ? null : 'trash')} title="削除した記憶を見る・戻す">
+          <Trash2 size={18} aria-hidden="true" />
+          <span>ゴミ箱</span>
+        </button>
+        <button type="button" className={panel === 'settings' ? 'chosen' : ''} onClick={() => setPanel(panel === 'settings' ? null : 'settings')} title="設定・同期・バックアップ">
+          <Settings size={18} aria-hidden="true" />
+          <span>設定</span>
+        </button>
       </nav>
+      {/* Opened from any view, so they sit above the views rather than inside the space. */}
+      {(panel === 'settings' || panel === 'connect' || panel === 'trash') && (
+        <div className="ui top-sheet">
+          {panel === 'settings' && <SettingsPanel onClose={closePanel} />}
+          {panel === 'connect' && <ConnectSheet onClose={closePanel} />}
+          {panel === 'trash' && <TrashSheet onClose={closePanel} />}
+        </div>
+      )}
       {view !== 'space' && (
         // The other views cover the space, so the name and the way to write come along on top of them.
         <>

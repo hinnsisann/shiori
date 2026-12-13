@@ -536,8 +536,9 @@ details > summary {
   flex-wrap: wrap;
   border-bottom: 1px solid var(--line);
 }
+/* A long title takes its own line on a narrow screen instead of one word per line. */
 .trash-item > span:first-child {
-  flex: 1;
+  flex: 1 1 12rem;
 }
 
 /* mobile */
@@ -625,7 +626,8 @@ details > summary {
   -webkit-overflow-scrolling: touch;
   padding-bottom: calc(2rem + env(safe-area-inset-bottom));
 }
-.m-page .settings {
+.m-page .settings,
+.m-page > #trash {
   padding: 0.5rem 1rem 2rem;
 }
 .m-search {
@@ -2268,4 +2270,19 @@ details > summary {
   border-radius: 3px;
   padding: 6px 12px;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+}
+
+/* Trash and settings live in the rail too, apart from the four views. */
+.view-tabs-gap {
+  height: 10px;
+}
+/* Centred in the room right of the 152px rail, so the rail stays usable while a sheet is open. */
+.top-sheet .sheet {
+  position: fixed;
+  z-index: 80;
+  left: calc(50% + 76px);
+  width: min(640px, calc(100vw - 176px));
+}
+.top-sheet .sheet.wide {
+  width: min(820px, calc(100vw - 176px));
 }

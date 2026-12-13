@@ -6,11 +6,11 @@ import { SearchIndex, compareNotes, formatDate, noteSummary, noteTitle } from '@
 import type { Camera, SearchFilters } from '@shiori/core';
 import { Snippet } from '../app/components';
 import { useCategories, useRepo, useSettings } from '../app/context';
-import { SettingsPage, TrashedWorkspaces } from '../app/SettingsPage';
+import { SettingsPage, TrashSection, TrashedWorkspaces } from '../app/SettingsPage';
 import { semanticSearch } from '../ai/engine';
 import { useOcean } from './actions';
 
-export type Panel = 'search' | 'catalog' | 'menu' | 'settings' | 'workspaces' | 'views' | 'connect' | null;
+export type Panel = 'search' | 'catalog' | 'menu' | 'settings' | 'workspaces' | 'views' | 'connect' | 'trash' | null;
 
 /** A temporary layer over the world; closing it returns focus to where it was (FIND-01). */
 function Sheet({ title, onClose, children, wide = false }: { title: string; onClose(): void; children: React.ReactNode; wide?: boolean }) {
@@ -296,6 +296,14 @@ export function ConnectSheet({ onClose }: { onClose(): void }) {
   return (
     <Sheet title="スマートフォンと接続" onClose={onClose}>
       <ConnectPanel phone={false} />
+    </Sheet>
+  );
+}
+
+export function TrashSheet({ onClose }: { onClose(): void }) {
+  return (
+    <Sheet title="ゴミ箱" onClose={onClose}>
+      <TrashSection heading={false} />
     </Sheet>
   );
 }

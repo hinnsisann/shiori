@@ -225,7 +225,8 @@ export function TrashedWorkspaces() {
   );
 }
 
-function TrashSection() {
+/** Deleted notes and workspaces: restore, or remove for good. Also opened on its own as the trash. */
+export function TrashSection({ heading = true }: { heading?: boolean }) {
   const repo = useRepo();
   const notify = useNotify();
   const notes = useAllNotes();
@@ -238,7 +239,7 @@ function TrashSection() {
   };
   return (
     <section className="panel" id="trash">
-      <h2>ゴミ箱</h2>
+      {heading && <h2>ゴミ箱</h2>}
       {!trashed.length && <p className="muted small">削除した記憶はありません。</p>}
       <ul className="plain">
         {trashed.map((n) => (
