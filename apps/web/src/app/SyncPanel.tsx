@@ -26,53 +26,83 @@ export function QrImage({ value, label }: { value: string; label: string }) {
   return src ? <img className="qr" src={src} alt={label} width={300} height={300} /> : null;
 }
 
-/** Camera QR reader (jsQR), so a phone or a PC webcam can read the other screen. */
-export function QrScanner({ onCode, onClose }: { onCode(code: string): void; onClose(): void }) {
+/** Largest frame side handed to jsQR: phone cameras deliver 1920px frames, which are slow to scan. */
+const SCAN_PX = 800;
+
+/**
+ * Camera QR reader (jsQR), so a phone or a PC webcam can read the other screen.
+ * pick returns the usable part of a QR's text, or null for a QR that is not the one wanted.
+ */
+export function QrScanner({ pick, onCode, onClose }: { pick(text: string): string | null; onCode(code: string): void; onClose(): void }) {
   const video = useRef<HTMLVideoElement>(null);
   const [error, setError] = useState('');
-  const handler = useRef(onCode);
-  handler.current = onCode;
+  const [hint, setHint] = useState('カメラを準備しています…');
+  const handlers = useRef({ pick, onCode });
+  handlers.current = { pick, onCode };
   useEffect(() => {
     let stream: MediaStream | null = null;
     let timer: ReturnType<typeof setInterval> | undefined;
+    // Closing (or React re-running the effect) while the camera is still starting must not leave a
+    // second start fighting the first over the same video element.
+    let closed = false;
     const canvas = document.createElement('canvas');
     (async () => {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+        const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+        if (closed) return s.getTracks().forEach((t) => t.stop());
+        stream = s;
         const v = video.current!;
         v.srcObject = stream;
         await v.play();
+        if (closed) return;
+        setHint('QRコードを枠の中に写してください。読み取ると自動で進みます。');
         timer = setInterval(() => {
           if (!v.videoWidth) return;
-          canvas.width = v.videoWidth;
-          canvas.height = v.videoHeight;
+          const scale = Math.min(1, SCAN_PX / Math.max(v.videoWidth, v.videoHeight));
+          canvas.width = Math.round(v.videoWidth * scale);
+          canvas.height = Math.round(v.videoHeight * scale);
           const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
-          ctx.drawImage(v, 0, 0);
+          ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
           const found = jsQR(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
-          if (found?.data.includes('SO1.')) {
-            const code = found.data.slice(found.data.indexOf('SO1.'));
-            clearInterval(timer);
-            handler.current(decodeURIComponent(code));
+          if (!found?.data) return;
+          const code = handlers.current.pick(found.data);
+          if (!code) {
+            setHint('別のQRコードを読み取りました。ShiOri の画面に出ている QR を写してください。');
+            return;
           }
-        }, 300);
+          clearInterval(timer);
+          setHint('読み取りました');
+          handlers.current.onCode(code);
+        }, 250);
       } catch {
-        setError('カメラを利用できません（権限が拒否されたか、対応していません）。コードを貼り付けてください。');
+        if (!closed) setError('カメラを利用できません（権限が拒否されたか、対応していません）。');
       }
     })();
     return () => {
+      closed = true;
       clearInterval(timer);
       stream?.getTracks().forEach((t) => t.stop());
     };
   }, []);
   return (
     <div className="scanner">
-      {error ? <p className="error-text">{error}</p> : <video ref={video} playsInline muted />}
+      {error ? (
+        <p className="error-text">{error}</p>
+      ) : (
+        <>
+          <video ref={video} playsInline muted />
+          <p className="small" role="status">{hint}</p>
+        </>
+      )}
       <button type="button" onClick={onClose}>
         カメラを閉じる
       </button>
     </div>
   );
 }
+
+/** The manual flow's codes: SO1. followed by the signal, possibly inside a URL. */
+const pickSignal = (text: string) => (text.includes('SO1.') ? decodeURIComponent(text.slice(text.indexOf('SO1.'))) : null);
 
 /** The old exchange of codes by hand, kept for when the relay cannot be reached. */
 export function SyncPanel({ initialOffer }: { initialOffer?: string }) {
@@ -190,7 +220,7 @@ export function SyncPanel({ initialOffer }: { initialOffer?: string }) {
                   カメラで読み取る
                 </button>
               </div>
-              {scanning && <QrScanner onCode={(code) => void readCode(code)} onClose={() => setScanning(false)} />}
+              {scanning && <QrScanner pick={pickSignal} onCode={(code) => void readCode(code)} onClose={() => setScanning(false)} />}
             </div>
           )}
         </>

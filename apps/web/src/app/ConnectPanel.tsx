@@ -76,6 +76,7 @@ export function ConnectPanel({ phone = isPhone(), startWith }: { phone?: boolean
       )}
       {phone && scanning && (
         <QrScanner
+          pick={(text) => (/[?&]r=shiori-[\w-]+\.[\w-]+/.test(text) ? text : null)}
           onCode={(code) => {
             setScanning(false);
             void joinWithQr(code);
