@@ -1,8 +1,10 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import type { Note } from '@shiori/core';
 import { FileChips } from '../app/components';
 import { useDraft } from '../app/useDraft';
+import { SimilarNotes } from '../app/SimilarNotes';
+import { useOcean } from './actions';
 
 /**
  * NOTE-01 / Rev.2.1 05.1, 06: a borderless field lying in the space. No title,
@@ -13,6 +15,8 @@ import { useDraft } from '../app/useDraft';
 export function Composer({ onSaved, onClose, autoFocus = true }: { onSaved(note: Note): void; onClose(): void; autoFocus?: boolean }) {
   const draft = useDraft();
   const field = useRef<HTMLTextAreaElement>(null);
+  const { connect, jumpTo } = useOcean();
+  const [saved, setSaved] = useState<Note | null>(null);
 
   useEffect(() => {
     if (autoFocus && draft.loaded) field.current?.focus({ preventScroll: true });
@@ -20,7 +24,9 @@ export function Composer({ onSaved, onClose, autoFocus = true }: { onSaved(note:
 
   const save = async () => {
     const note = await draft.save();
-    if (note) onSaved(note);
+    if (!note) return;
+    onSaved(note);
+    setSaved(note);
   };
 
   return (
@@ -72,6 +78,7 @@ export function Composer({ onSaved, onClose, autoFocus = true }: { onSaved(note:
           <X size={16} />
         </button>
       </div>
+      {saved && <SimilarNotes key={saved.id} note={saved} onConnect={(id) => void connect(saved.id, id)} onOpen={(id) => jumpTo(`memory:${id}`)} onClose={() => setSaved(null)} />}
     </div>
   );
 }

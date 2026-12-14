@@ -2408,3 +2408,45 @@ details > summary {
   flex-wrap: wrap;
   margin: 8px 0;
 }
+
+/* right after writing: past notes that share its wording, for linking while the thought is fresh */
+.similar {
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+  padding-top: 8px;
+}
+.similar header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.similar h3 {
+  font-size: 15px;
+  margin: 0;
+}
+.similar li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 6px 0;
+}
+.similar-title {
+  flex: 1 1 100%;
+  text-align: left;
+}
+.m-compose .similar {
+  padding: 8px 16px 0;
+}
+.note-ask {
+  display: block;
+  margin: 4px 0;
+}
+.questions textarea {
+  width: 100%;
+}
+.questions .row {
+  flex-wrap: wrap;
+  margin-top: 6px;
+}

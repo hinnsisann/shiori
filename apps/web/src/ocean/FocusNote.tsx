@@ -413,7 +413,7 @@ function AroundThen({ note }: { note: Note }) {
   );
 }
 
-type Extra = 'history' | 'title' | 'revisit' | 'around' | 'connect' | null;
+type Extra = 'history' | 'title' | 'revisit' | 'around' | 'connect' | 'questions' | null;
 
 /** `itemId` is what was opened: the memory itself, or a reference card to it in a workshop. */
 export function FocusNote({ note, itemId, onClose }: { note: Note; itemId?: string; onClose(): void }) {
@@ -674,10 +674,65 @@ export function FocusNote({ note, itemId, onClose }: { note: Note; itemId?: stri
       {extra === 'history' && <History note={note} onClose={() => setExtra(null)} />}
       {extra === 'around' && <AroundThen note={note} />}
       <NoteGroups note={note} />
+      {extra === 'questions' ? (
+        <Questions noteId={note.id} onDone={() => setExtra(null)} />
+      ) : (
+        <button type="button" className="link note-ask" onClick={() => setExtra('questions')}>
+          ＋ ここから問いを書き出す
+        </button>
+      )}
       <Links note={note} />
       <CreativeUses note={note} />
       <Neighbours note={note} />
     </div>
+  );
+}
+
+/** Hints start a line; the caret lands where the person goes on writing. */
+const QUESTION_HINTS: [label: string, head: string, tail: string][] = [
+  ['なぜ〜？', 'なぜ', '？'],
+  ['どうすれば〜？', 'どうすれば', '？'],
+  ['〜とは？', '', 'とは？'],
+];
+
+/**
+ * Grows one note into narrower questions, one per line. Each becomes a note of its own below
+ * this one, linked from it as a development, so the questions can be thought on separately.
+ */
+function Questions({ noteId, onDone }: { noteId: string; onDone(): void }) {
+  const { writeFrom } = useOcean();
+  const [text, setText] = useState('');
+  const field = useRef<HTMLTextAreaElement>(null);
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  const hint = (head: string, tail: string) => {
+    const base = text && !text.endsWith('\n') ? `${text}\n` : text;
+    setText(base + head + tail);
+    const caret = base.length + head.length;
+    requestAnimationFrame(() => {
+      field.current?.focus();
+      field.current?.setSelectionRange(caret, caret);
+    });
+  };
+  return (
+    <section className="focus-section questions">
+      <h3>ここから問いを書き出す（1行に1つ）</h3>
+      <textarea ref={field} rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder="より細かく、具体的な問いに" aria-label="書き出す問い（1行に1つ）" autoFocus />
+      <div className="row">
+        {QUESTION_HINTS.map(([label, head, tail]) => (
+          <button key={label} type="button" onClick={() => hint(head, tail)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="row">
+        <button type="button" className="primary" disabled={!lines.length} onClick={() => void writeFrom(noteId, lines).then(onDone)}>
+          {lines.length ? `${lines.length}つの問いを残す` : '問いを残す'}
+        </button>
+        <button type="button" onClick={onDone}>
+          やめる
+        </button>
+      </div>
+    </section>
   );
 }
 

@@ -462,3 +462,21 @@ export function jaccard(a: Set<string>, b: Set<string>): number {
   for (const x of small) if (large.has(x)) shared++;
   return shared / (a.size + b.size - shared);
 }
+
+/** How much of a note is compared: enough for its gist, without long notes swamping the overlap. */
+const SIMILAR_CHARS = 400;
+const SIMILAR_MIN = 0.12;
+
+/**
+ * Notes that share wording with `text`, most overlapping first. Only an overlap of characters,
+ * shown as such: it suggests, the person decides whether the notes belong together.
+ */
+export function similarNotes<T extends { id: string; body: string }>(text: string, notes: Iterable<T>, limit = 3): { note: T; score: number }[] {
+  const own = bigrams(text.slice(0, SIMILAR_CHARS));
+  const found: { note: T; score: number }[] = [];
+  for (const note of notes) {
+    const score = jaccard(own, bigrams(note.body.slice(0, SIMILAR_CHARS)));
+    if (score >= SIMILAR_MIN) found.push({ note, score });
+  }
+  return found.sort((x, y) => y.score - x.score).slice(0, limit);
+}

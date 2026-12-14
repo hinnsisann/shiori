@@ -3,7 +3,9 @@ import { Link, NavLink, Route, Routes, useLocation, useNavigate, useParams, useS
 import { ArrowLeft, CalendarDays, Lightbulb, Mic, MonitorSmartphone, PenLine, Plus, Search, Settings, Square, Trash2, Waypoints } from 'lucide-react';
 import type { View } from '../ocean/actions';
 import { SearchIndex, formatDate, isSafeUrl, noteTitle } from '@shiori/core';
+import type { Note } from '@shiori/core';
 import { STATUS_LABEL } from '@shiori/sync';
+import { describeStorageError } from '@shiori/storage';
 import { AttachmentView, DemoBadge, FileChips, Logo, RichText, Snippet } from '../app/components';
 import { useAttachments, useBookmarks, useCategories, useNotes, useNotify, useRepo } from '../app/context';
 import { TrashSection } from '../app/Trash';
@@ -15,6 +17,7 @@ import { ConnectPanel } from '../app/ConnectPanel';
 import { PHONE_STEPS, Tutorial } from '../app/Tutorial';
 import { useSyncView } from '../app/syncManager';
 import { useDraft } from '../app/useDraft';
+import { SimilarNotes } from '../app/SimilarNotes';
 
 /**
  * Keeps the layout inside the visual viewport so the save button stays above
@@ -74,6 +77,9 @@ function AudioRecorder({ onDone, onClose }: { onDone(file: File): void; onClose(
 function Compose() {
   const draft = useDraft();
   const notify = useNotify();
+  const repo = useRepo();
+  const navigate = useNavigate();
+  const [saved, setSaved] = useState<Note | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const [menu, setMenu] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -115,6 +121,15 @@ function Compose() {
       </header>
       <textarea ref={area} className="m-text" value={draft.content} onChange={(e) => draft.setContent(e.target.value)} placeholder="思いついたことを" aria-label="メモの本文" />
       <FileChips files={draft.files} onRemove={draft.removeFile} />
+      {saved && (
+        <SimilarNotes
+          key={saved.id}
+          note={saved}
+          onConnect={(id) => void repo.connect(saved.id, id, '').then(() => notify('つなげました'), (e) => notify(describeStorageError(e), 'error'))}
+          onOpen={(id) => navigate(`/note/${id}`)}
+          onClose={() => setSaved(null)}
+        />
+      )}
       {menu && (
         <div className="m-attach">
           <label className="button">
@@ -144,7 +159,7 @@ function Compose() {
         <button type="button" className="icon-button" onClick={() => setMenu((m) => !m)} aria-label="添付・リンク" aria-expanded={menu}>
           <Plus size={24} />
         </button>
-        <button type="button" className="primary m-save" disabled={draft.saving || (!draft.content.trim() && !draft.files.length)} onClick={() => void draft.save().then(() => area.current?.focus())}>
+        <button type="button" className="primary m-save" disabled={draft.saving || (!draft.content.trim() && !draft.files.length)} onClick={() => void draft.save().then((note) => (note && setSaved(note), area.current?.focus()))}>
           {draft.saving ? '保存中' : '保存'}
         </button>
       </footer>

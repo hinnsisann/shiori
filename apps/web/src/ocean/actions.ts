@@ -28,6 +28,8 @@ export interface OceanActions {
   setStickySize(noteId: string, size: StickySize): Promise<void>;
   /** SPEC_CALENDAR 5: opens the calendar on the day a note was written, with that note open. */
   showInCalendar(noteId: string): void;
+  /** Writes each text as a new note below this one, linked from it as a development (問いを広げる). */
+  writeFrom(noteId: string, bodies: string[]): Promise<void>;
   /** Selects every note of a group and frames them, so they are seen together where they lie. */
   showGroup(groupId: string): void;
   /** Switches between the ways of looking at the same notes. */

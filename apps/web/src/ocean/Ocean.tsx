@@ -532,6 +532,26 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
 
   const viewCenter = useCallback(() => ({ x: store.cam.cx, y: store.cam.cy }), [store]);
 
+  /** New notes go below the one they grew from, each in its own free spot; nothing already there moves. */
+  const writeFrom = useCallback(
+    async (sourceId: string, bodies: string[]) => {
+      const w = live.current.world;
+      const source = w.items.get(`memory:${sourceId}`);
+      const below = source ? { x: source.x, y: source.y + source.h / 2 } : viewCenter();
+      // One grid for the whole batch, so the new notes keep clear of each other before the world catches up.
+      const grid = new SpatialGrid<Rect>(w.items.values());
+      for (const body of bodies) {
+        const note = await repo.createNote({ body });
+        const variant = noteVariant(note, []);
+        const size = nodeSize(variant, body);
+        grid.insert(await place('memory', note.id, variant, size, { x: below.x, y: below.y + size.h / 2 + 24 }, grid));
+        await repo.connect(sourceId, note.id, '', 'evolution');
+      }
+      notify(`${bodies.length}つの問いを残し、元の記憶から「発展」でつなげました`);
+    },
+    [repo, place, viewCenter, notify],
+  );
+
   /** Rev.2.2 05.3: the whole zone in view, leaving the right side free when its panel opens beside it. */
   const fitZone = useCallback(
     (zone: Rect, withPanel = false) => {
@@ -899,6 +919,7 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
       startCraft: (ids) => thinkHere(ids).catch((e) => notify(describeStorageError(e), 'error')),
       sendToStudio: (m) => sendToStudio(m).catch((e) => notify(describeStorageError(e), 'error')),
       showView: setView,
+      writeFrom: (id, bodies) => writeFrom(id, bodies).catch((e) => notify(describeStorageError(e), 'error')),
       showGroup: (groupId) => {
         const w = live.current.world;
         const items = [...w.notes.values()].filter((n) => n.categoryIds.includes(groupId)).flatMap((n) => w.items.get(`memory:${n.id}`) ?? []);
@@ -929,7 +950,7 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
       openBench: (id, ids, show) => openBench(id, ids, show).catch((e) => notify(describeStorageError(e), 'error')),
       growConcept: (ids, ai, workspaceId) => growConcept(ids, ai, workspaceId).catch((e) => notify(e instanceof Error ? e.message : String(e), 'error')),
     }),
-    [world, jumpTo, connect, disconnect, startLink, deleteWorkspace, undo, thinkHere, addToWorkspace, rethink, fitZone, growConcept, notify, openBench, sendToStudio, setStickySize, store],
+    [world, jumpTo, connect, disconnect, startLink, deleteWorkspace, undo, thinkHere, addToWorkspace, rethink, fitZone, growConcept, notify, openBench, sendToStudio, setStickySize, store, writeFrom],
   );
 
   const lastOffer = useRef(0);

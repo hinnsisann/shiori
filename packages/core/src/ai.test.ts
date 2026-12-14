@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ModelOutputError, candidateScore, chunkText, dot, isLoopback, l2normalize, pairKey, parseConcept, parseJudgement, parseProfile, rrf, verifyQuote } from './ai';
+import { ModelOutputError, candidateScore, chunkText, dot, isLoopback, l2normalize, pairKey, parseConcept, parseJudgement, parseProfile, rrf, similarNotes, verifyQuote } from './ai';
 
 const a = { id: 'a', rev: 'ra', body: '複数のセンサから直接観測できない状態を推定したい。カルマンフィルタを試す。' };
 const b = { id: 'b', rev: 'rb', body: '断片的なメモから自分の思考の背景を取り戻したい。' };
@@ -121,5 +121,22 @@ describe('lexical overlap', () => {
     const x = bigrams('観測できない状態を推定する');
     expect(jaccard(x, bigrams('状態を推定したい'))).toBeGreaterThan(jaccard(x, bigrams('今日は晴れて空が青い')));
     expect(jaccard(x, new Set())).toBe(0);
+  });
+});
+
+describe('similar notes after writing', () => {
+  const notes = [
+    { id: 'a', body: 'なぜ寮の朝ごはんは残されやすい？' },
+    { id: 'b', body: '寮の朝ごはんは、毎日けっこう残されている' },
+    { id: 'c', body: '星の見える場所を地図にしたい' },
+  ];
+  it('returns notes that share wording, closest first, and leaves out the unrelated', () => {
+    const found = similarNotes('寮の朝ごはんが残る理由を考えたい', notes);
+    expect(found.map((f) => f.note.id)).toEqual(['a', 'b']);
+    expect(found[0].score).toBeGreaterThan(found[1].score);
+  });
+  it('finds nothing for empty text or no overlap', () => {
+    expect(similarNotes('', notes)).toEqual([]);
+    expect(similarNotes('まったく別の話題', notes)).toEqual([]);
   });
 });
