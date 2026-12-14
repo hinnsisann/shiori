@@ -1,12 +1,15 @@
-import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router';
-import { ArrowLeft, Mic, MonitorSmartphone, Plus, Search, Settings, Square, Trash2 } from 'lucide-react';
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Link, NavLink, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
+import { ArrowLeft, CalendarDays, Lightbulb, Mic, MonitorSmartphone, PenLine, Plus, Search, Settings, Square, Trash2, Waypoints } from 'lucide-react';
+import type { View } from '../ocean/actions';
 import { SearchIndex, formatDate, isSafeUrl, noteTitle } from '@shiori/core';
 import { STATUS_LABEL } from '@shiori/sync';
 import { AttachmentView, DemoBadge, FileChips, Logo, RichText, Snippet } from '../app/components';
 import { useAttachments, useBookmarks, useCategories, useNotes, useNotify, useRepo } from '../app/context';
 import { TrashSection } from '../app/Trash';
 
+// The world is loaded only when the phone first opens the space, the calendar or the studio.
+const Ocean = lazy(() => import('../ocean/Ocean').then((m) => ({ default: m.Ocean })));
 const SettingsPage = lazy(() => import('../app/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 import { ConnectPanel } from '../app/ConnectPanel';
 import { PHONE_STEPS, Tutorial } from '../app/Tutorial';
@@ -70,7 +73,6 @@ function AudioRecorder({ onDone, onClose }: { onDone(file: File): void; onClose(
 
 function Compose() {
   const draft = useDraft();
-  const navigate = useNavigate();
   const notify = useNotify();
   const area = useRef<HTMLTextAreaElement>(null);
   const [menu, setMenu] = useState(false);
@@ -106,9 +108,6 @@ function Compose() {
         </span>
         <span className="m-head-tools">
           <ConnectIcon />
-          <button type="button" className="icon-button" onClick={() => navigate('/list?focus=1')} aria-label="検索・過去のメモ">
-            <Search size={22} />
-          </button>
           <Link to="/settings" className="icon-button" aria-label="設定">
             <Settings size={22} />
           </Link>
@@ -270,13 +269,68 @@ function NoteView() {
   );
 }
 
-/** MOB-01..04: record, search and read only. No boards, synapse, concepts or AI. */
+const VIEW_PATH: Record<View, string> = { space: '/space', calendar: '/calendar', studio: '/studio' };
+const PATH_VIEW = new Map(Object.entries(VIEW_PATH).map(([v, p]) => [p, v as View]));
+
+/** The bottom bar (SPEC_REDESIGN 3.1): writing comes first, then the three places, then search. */
+const TABS = [
+  ['/', '書く', PenLine],
+  ['/space', '空間', Waypoints],
+  ['/calendar', '時間', CalendarDays],
+  ['/studio', '構想', Lightbulb],
+  ['/list', '探す', Search],
+] as const;
+
+function TabBar() {
+  return (
+    <nav className="m-tabs" aria-label="場所">
+      {TABS.map(([to, label, Icon]) => (
+        <NavLink key={to} to={to} end className={({ isActive }) => (isActive ? 'chosen' : '')}>
+          <Icon size={22} aria-hidden="true" />
+          <span>{label}</span>
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
+
+/** The same world as on the PC; the route chooses which of its views is shown. */
+function PhoneWorld({ view }: { view: View }) {
+  const navigate = useNavigate();
+  const current = useRef(view);
+  current.current = view;
+  const onView = useCallback(
+    (v: View) => {
+      if (v !== current.current) navigate(VIEW_PATH[v]);
+    },
+    [navigate],
+  );
+  const phone = useMemo(() => ({ view, onView }), [view, onView]);
+  return (
+    <div className="m-world">
+      <Suspense fallback={<p className="muted m-loading">読み込み中…</p>}>
+        <Ocean phone={phone} />
+      </Suspense>
+    </div>
+  );
+}
+
+/** Writing, the space, the calendar, the studio and search, all on the phone (SPEC_REDESIGN 3.4). */
 export function MobileApp() {
   const box = useVisualViewport();
+  const { pathname } = useLocation();
+  const worldView = PATH_VIEW.get(pathname);
+  // With the keyboard up the bar would only take room from the text.
+  const keyboard = !!box && box.height < window.innerHeight * 0.75;
+  const tabs = !keyboard && (worldView || pathname === '/' || pathname === '/list');
   return (
     <div className="mobile" style={box ? { height: box.height, transform: `translateY(${box.top}px)` } : undefined}>
       <Tutorial steps={PHONE_STEPS} />
+      {worldView && <PhoneWorld view={worldView} />}
       <Routes>
+        <Route path="/space" element={null} />
+        <Route path="/calendar" element={null} />
+        <Route path="/studio" element={null} />
         <Route path="/" element={<Compose />} />
         <Route path="/list" element={<NoteList />} />
         <Route path="/note/:id" element={<NoteView />} />
@@ -304,6 +358,7 @@ export function MobileApp() {
         <Route path="/pair" element={<div className="m-page"><Suspense fallback={null}><SettingsPage compact /></Suspense></div>} />
         <Route path="*" element={<Compose />} />
       </Routes>
+      {tabs && <TabBar />}
     </div>
   );
 }

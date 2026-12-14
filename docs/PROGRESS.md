@@ -1,8 +1,13 @@
 # 進捗
 
-最終更新: 2026-12-13。仕様の正本は [SPEC.md](SPEC.md)（2.0 Thought Ocean）に、優先改修仕様 [SPEC_REV2.1.md](SPEC_REV2.1.md)（Living Thought Space）と [SPEC_REV2.2.md](SPEC_REV2.2.md)（専用領域・連続空間、**最優先**）を加えたもの。Phase ごとの記録は [REV2.1_PHASES.md](REV2.1_PHASES.md)・[REV2.2_PHASES.md](REV2.2_PHASES.md)。V1 の仕様は [history/](history/) に保管。
+最終更新: 2026-12-14。2026-12-14 以降の画面構成は [SPEC_REDESIGN.md](SPEC_REDESIGN.md) が優先。仕様の正本は [SPEC.md](SPEC.md)（2.0 Thought Ocean）に、優先改修仕様 [SPEC_REV2.1.md](SPEC_REV2.1.md)（Living Thought Space）と [SPEC_REV2.2.md](SPEC_REV2.2.md)（専用領域・連続空間、**最優先**）を加えたもの。Phase ごとの記録は [REV2.1_PHASES.md](REV2.1_PHASES.md)・[REV2.2_PHASES.md](REV2.2_PHASES.md)。V1 の仕様は [history/](history/) に保管。
 
 ## 現在地
+
+**2026-12-14**：[SPEC_REDESIGN.md](SPEC_REDESIGN.md)（スマホ拡張と見やすさ）を実装中。ローカルでコミット済み、未 push。
+- 済み：つながりを思考空間に常に線で表示（種類は線の形、選択中は藍、AI 候補は薄い点線）、シナプスのタブを廃止して統合、つながりの種類を記憶のパネルで変更、文字 14px 以上・濃い文字・藍の差し色、思考空間の道具に名前、探す・ゴミ箱・設定を左の帯に、画面ごとのコード分割、スマホの下の帯（書く・空間・時間・構想・探す）、スマホで思考空間・カレンダー・構想・作業台、タッチでは長押ししてから記憶を動かす。
+- 計測：最初に読み込む JS は スマホ 958→532 KB、PC 958→728 KB。思考空間の移動は 1,500 件・接続 1,000 本で約 60fps（開発用 PC）。シナプスで起きていた 2.4 秒の停止はタブごと無くなった。
+- 未確認：iPhone 実機（タッチ・長押し・キーボードと下の帯）、Windows 実機、実データでの見え方。
 
 **2026-12-13**：[SPEC_EASE.md](SPEC_EASE.md)（操作性改善）を実装し、c25d488 として push・GitHub Pages に公開した（公開版のバンドルがローカルのビルドと sha256 で一致）。QR を一度読むだけの PC⇔スマホ接続（暗号化した接続情報だけ ntfy.sh を中継、既知端末の自動再接続、解除）、確認なしの削除と「元に戻す」（PC・スマホ）、実画面の使い方の案内（PC 7・スマホ 4 段階）。二つのブラウザタブを別端末として実際に接続・同期・解除・再接続まで確認。2026-12-14 にユーザーの実機（PC と iPhone、同じ Wi-Fi）でアプリ内の QR 読み取りから接続できた。テザリングではつながらない（同じ Wi-Fi が前提、TURN は使わない判断）。未確認：実機での自動再接続・削除の同期・案内、Safari とホーム画面アプリの保存領域の違い。
 

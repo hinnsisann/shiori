@@ -1,6 +1,6 @@
 # ShiOri ソースコード引き継ぎメモ（2026-12-14 時点）
 
-個人の外部記憶・思考空間。PC ブラウザ版（記憶を一枚の空間に置いて結ぶ）と、スマホ版（記録・検索・閲覧のみ）がある。データは各端末の IndexedDB にだけ保存し、端末間は WebRTC で直接同期する。サーバーは持たない。
+個人の外部記憶・思考空間。PC ブラウザ版とスマホ版があり、どちらも記憶を一枚の空間に置いて結ぶ（スマホは書く画面から始まる）。データは各端末の IndexedDB にだけ保存し、端末間は WebRTC で直接同期する。サーバーは持たない。
 
 - 公開版: https://hinnsisann.github.io/shiori/ （GitHub Pages、静的配信のみ）
 - リポジトリ: https://github.com/hinnsisann/shiori （`main` への push で自動公開）
@@ -34,8 +34,8 @@ npm workspaces のモノレポ。TypeScript 約 17,000 行。
 | フォルダ | 内容 |
 | --- | --- |
 | `ocean/` | PC の思考空間。`Ocean.tsx` が画面全体（タブ、パネル、記録欄）を持つ。描画は Canvas と DOM の併用（`draw.ts`、`Nodes.tsx`） |
-| `views/` | シナプス（関係の地図）、構想スタジオ、カレンダーの各タブ |
-| `mobile/` | スマホ版（`MobileApp.tsx`） |
+| `views/` | 構想スタジオ、カレンダーの各タブ（関係の地図は思考空間に統合） |
+| `mobile/` | スマホ版（`MobileApp.tsx`）。書く画面と下の帯。空間・時間・構想は `ocean/Ocean.tsx` を phone モードで使う |
 | `app/` | 設定、同期の管理（`syncManager.ts`）、QR 接続（`ConnectPanel.tsx`・`relay.ts`）、使い方の案内（`Tutorial.tsx`） |
 | `ai/` | ローカル AI（Ollama）との通信と、AI 候補の生成 |
 

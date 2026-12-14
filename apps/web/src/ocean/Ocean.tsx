@@ -84,6 +84,8 @@ const CalendarView = lazy(() => import('../views/CalendarView').then((m) => ({ d
 const DOM_MARGIN_PX = 150;
 const DRAG_PX = 4;
 const TOUCH_DRAG_PX = 8;
+/** A finger has to rest this long on a card before the card moves; a quick swipe over cards pans instead. */
+const LONG_PRESS_MS = 450;
 const HIGHLIGHT_MS = 2400;
 const SHOWN_AFTER_MS = 1000;
 /** Rev.2.1 11.6: at most this many past notes lie in the view at once. */
@@ -122,7 +124,7 @@ const COMPOSER_PX = { w: 540, h: 190 };
 
 type Gesture =
   | { kind: 'pan'; pointer: number; x: number; y: number; moved: boolean; blank: boolean; touch: boolean }
-  | { kind: 'node'; pointer: number; x: number; y: number; item: Item; ids: Set<string>; moved: boolean; touch: boolean; shift: boolean }
+  | { kind: 'node'; pointer: number; x: number; y: number; item: Item; ids: Set<string>; moved: boolean; touch: boolean; shift: boolean; at: number }
   | { kind: 'band'; pointer: number; x0: number; y0: number; x1: number; y1: number }
   | { kind: 'pinch'; dist: number; mid: Point; z: number };
 
@@ -200,7 +202,16 @@ const HELP: [string, string][] = [
   ['Esc', 'メニュー → 接続 → 開いた記憶 → 前の視点 の順に戻る'],
 ];
 
-export function Ocean() {
+/**
+ * On the phone the same world is used (SPEC_REDESIGN 3.4): the bottom bar picks the view, and the
+ * PC-only chrome (rail, logo, minimap, connect) is left out by the compact class.
+ */
+export interface PhoneShell {
+  view: View;
+  onView(view: View): void;
+}
+
+export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
   const repo = useRepo();
   const notify = useNotify();
   const settings = useSettings();
@@ -236,7 +247,19 @@ export function Ocean() {
   settingsRef.current = settings;
   // Everything the canvas needs, read inside animation frames without re-rendering React.
   const live = useRef({ world, lod, selected, focusId, encounters, highlight, linkFrom });
-  const [view, setView] = useState<View>('space');
+  const [view, setView] = useState<View>(phone?.view ?? 'space');
+  const phoneView = phone?.view;
+  const onPhoneView = useRef(phone?.onView);
+  onPhoneView.current = phone?.onView;
+  useEffect(() => {
+    if (phoneView) setView(phoneView);
+  }, [phoneView]);
+  // A move inside the world (opening a note from the calendar, say) changes the phone's tab too.
+  // Only a change of view reports; the bar's own change comes back equal and is ignored.
+  useEffect(() => {
+    if (view !== phoneView) onPhoneView.current?.(view);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view]);
   const syncView = useSyncView();
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -1102,6 +1125,10 @@ export function Ocean() {
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
 
+  const liftCards = (ids: Set<string>, on: boolean) => {
+    for (const id of ids) layer.current?.querySelector<HTMLElement>(`[data-item="${CSS.escape(id)}"]`)?.classList.toggle('lifted', on);
+  };
+
   const onPointerDown = (e: React.PointerEvent) => {
     if (isUiTarget(e.target)) return;
     store.stop();
@@ -1132,7 +1159,10 @@ export function Ocean() {
       return;
     }
     if (it) {
-      gesture.current = { kind: 'node', pointer: e.pointerId, x: p.x, y: p.y, item: it, ids: dragSet(live.current.world, it, live.current.selected), moved: false, touch, shift: e.shiftKey };
+      const g = { kind: 'node' as const, pointer: e.pointerId, x: p.x, y: p.y, item: it, ids: dragSet(live.current.world, it, live.current.selected), moved: false, touch, shift: e.shiftKey, at: performance.now() };
+      gesture.current = g;
+      // The card shows it has been picked up, so the person knows the next move will carry it.
+      if (touch) window.setTimeout(() => gesture.current === g && !g.moved && liftCards(g.ids, true), LONG_PRESS_MS);
       return;
     }
     if (e.shiftKey) {
@@ -1169,6 +1199,12 @@ export function Ocean() {
       store.set(panBy(store.cam, p.x - prev.x, p.y - prev.y));
     } else if (g.kind === 'node') {
       if (!g.moved && Math.hypot(p.x - g.x, p.y - g.y) < (g.touch ? TOUCH_DRAG_PX : DRAG_PX)) return;
+      // On a touch screen, positions change only after a long press (SPEC_REDESIGN 3.4, PLACE-03).
+      if (!g.moved && g.touch && performance.now() - g.at < LONG_PRESS_MS) {
+        gesture.current = { kind: 'pan', pointer: g.pointer, x: g.x, y: g.y, moved: true, blank: false, touch: true };
+        store.set(panBy(store.cam, p.x - g.x, p.y - g.y));
+        return;
+      }
       g.moved = true;
       // Positions change only by this explicit drag (PLACE-03).
       drag.current = { ids: g.ids, dx: (p.x - g.x) / store.cam.z, dy: (p.y - g.y) / store.cam.z };
@@ -1203,6 +1239,7 @@ export function Ocean() {
     } else if (g.kind === 'node') {
       const moved = drag.current;
       drag.current = null;
+      liftCards(g.ids, false);
       for (const id of g.ids) {
         const el = layer.current?.querySelector<HTMLElement>(`[data-item="${CSS.escape(id)}"]`);
         if (el) el.style.translate = '';
@@ -1312,7 +1349,8 @@ export function Ocean() {
 
   const closePanel = () => {
     setPanel(null);
-    if (location.pathname !== '/') navigate('/', { replace: true });
+    // On the phone the route belongs to the bottom bar; settings there are a page of their own.
+    if (!phone && location.pathname !== '/') navigate('/', { replace: true });
   };
 
   useEffect(() => {
@@ -1516,7 +1554,7 @@ export function Ocean() {
     <OceanContext.Provider value={actions}>
       <div
         ref={root}
-        className={`ocean lod-${lod}${linkFrom ? ' connecting' : ''}${focusId ? ' focusing' : ''}`}
+        className={`ocean lod-${lod}${linkFrom ? ' connecting' : ''}${focusId ? ' focusing' : ''}${phone ? ' compact' : ''}`}
         // Hidden behind another view, the space takes no input and is not read out.
         inert={view !== 'space'}
         onPointerDown={onPointerDown}
@@ -1818,7 +1856,7 @@ export function Ocean() {
         {view === 'studio' && <StudioView target={studio} onOpen={setStudio} />}
         {view === 'calendar' && <CalendarView target={calendar} onTarget={setCalendar} />}
       </Suspense>
-      <Tutorial steps={PC_STEPS} />
+      {!phone && <Tutorial steps={PC_STEPS} />}
     </OceanContext.Provider>
   );
 }

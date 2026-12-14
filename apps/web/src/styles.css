@@ -1537,9 +1537,9 @@ details > summary {
 }
 .choices button.chosen,
 .tabs button.chosen {
-  background: var(--dark);
+  background: var(--accent);
   color: #ffffff;
-  border-color: var(--dark);
+  border-color: var(--accent);
 }
 .bench-intent {
   width: 100%;
@@ -2207,4 +2207,154 @@ details > summary {
 .tool-button .sync-dot {
   position: static;
   margin-left: 2px;
+}
+
+/* SPEC_REDESIGN 3.1/3.4: the phone's bottom bar and the world on the phone. */
+.m-tabs {
+  display: flex;
+  flex: none;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.m-tabs a {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-height: 56px;
+  justify-content: center;
+  font-size: 14px;
+  color: var(--sub);
+  text-decoration: none;
+}
+.m-tabs a.chosen {
+  color: var(--accent);
+  font-weight: 600;
+  box-shadow: inset 0 3px 0 var(--accent);
+}
+/* The world's fixed layers are placed against this box, not the whole screen. */
+.m-world {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  transform: translateZ(0);
+  overflow: hidden;
+}
+.m-loading {
+  padding: 1rem;
+}
+.m-world .ocean {
+  width: 100%;
+  height: 100%;
+}
+.m-world .view-pane {
+  padding-left: 0;
+}
+/* PC-only chrome stays off the phone: the bar below does the rail's work. */
+.ocean.compact .ocean-logo,
+.ocean.compact .connect-icon,
+.ocean.compact .new-memo,
+.ocean.compact .minimap,
+.m-world .view-tabs,
+.m-world .view-logo,
+.m-world .view-new-memo {
+  display: none;
+}
+.ocean.compact .ocean-top {
+  left: 8px;
+  right: 8px;
+  top: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.ocean.compact .tool-button {
+  min-height: 40px;
+  padding: 0 10px;
+}
+/* An open note rises from the bottom over the world, wherever its card lies. */
+.ocean.compact .focus-box {
+  left: 0;
+  right: 0;
+  top: auto;
+  bottom: 0;
+  transform: none !important;
+}
+.ocean.compact .focus {
+  width: 100%;
+  max-height: 70%;
+  max-height: 70dvh;
+  border-radius: 6px 6px 0 0;
+  border-bottom: none;
+}
+/* Long press lifts a card on a touch screen before it can be moved. */
+.node.lifted {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.ocean .node {
+  -webkit-touch-callout: none;
+}
+/* On the phone the PC's floating writer is not used: 書く in the bottom bar is the one place to write. */
+.m-world .view-composer,
+.ocean.compact .composer-box {
+  display: none;
+}
+/* Narrow screens: the calendar's list goes under the month instead of beside it. */
+@media (max-width: 767px) {
+  .view-head {
+    padding: 12px 14px 6px;
+  }
+  .view-head h2 {
+    font-size: 19px;
+  }
+  .cal-bar {
+    padding: 0 14px 10px;
+  }
+  .cal-heading {
+    min-width: 0;
+  }
+  .cal-body {
+    flex-direction: column;
+    gap: 16px;
+    padding: 0 14px 24px;
+  }
+  .cal-side {
+    width: 100%;
+    max-height: none;
+  }
+  .studio-home {
+    padding: 8px 14px 32px;
+  }
+  .studio-main {
+    padding: 8px 10px 32px;
+  }
+  .studio-back {
+    margin: 10px 14px 0;
+  }
+  /* The bench fills the width and its rows wrap; nothing scrolls sideways. */
+  .bench.bench-inline {
+    width: 100%;
+    min-height: 0;
+    padding: 16px 14px;
+  }
+  .bench-head {
+    flex-wrap: wrap;
+  }
+  .ingredient {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  .ingredient-name {
+    max-width: 100%;
+  }
+}
+/* On the phone a notice sits above the bottom bar and spans the width. */
+.mobile ~ .notices,
+.mobile .notices {
+  left: 0.75rem;
+  right: 0.75rem;
+  bottom: calc(68px + env(safe-area-inset-bottom));
+  max-width: none;
 }

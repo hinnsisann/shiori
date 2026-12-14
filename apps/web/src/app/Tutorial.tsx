@@ -21,11 +21,13 @@ export const PC_STEPS: TutorialStep[] = [
   { title: 'スマートフォンと接続', text: 'このアイコンで QR を出し、スマートフォンの ShiOri で読み取るだけで同期します。', target: '.connect-icon' },
 ];
 
-/** SPEC_EASE 02, phone: only what the phone is for — writing, finding, connecting. */
+/** SPEC_EASE 02 / SPEC_REDESIGN 3.4, phone: writing first, then the places in the bottom bar. */
 export const PHONE_STEPS: TutorialStep[] = [
   { title: 'ShiOri へようこそ', text: '思いついたことを、すぐに残す場所です。分類はいりません。' },
   { title: 'メモを書く', text: 'ここに書いて、下の「保存」を押してください。', target: '.m-text', until: 'note' },
-  { title: 'メモを探す', text: '虫めがねで、残したメモを探して読めます。', target: '[aria-label="検索・過去のメモ"]' },
+  { title: '空間', text: '書いたメモは思考空間に置かれ、つながりが線で見えます。指で動かし、二本指で拡大縮小。長押ししてから動かすとメモの位置が変わります。', target: '.m-tabs a[href="#/space"]' },
+  { title: '時間と構想', text: '「時間」ではいつ書いたかからたどり、「構想」では記憶を組み合わせて形にします。', target: '.m-tabs a[href="#/calendar"]' },
+  { title: 'メモを探す', text: '「探す」で、残したメモを探して読めます。', target: '.m-tabs a[href="#/list"]' },
   { title: 'PCと接続', text: 'このアイコンから PC の QR を読み取ると、PC と同期します。', target: '[aria-label^="PCと接続"]' },
 ];
 
