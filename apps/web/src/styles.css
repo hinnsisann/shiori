@@ -240,12 +240,6 @@ textarea {
   border-color: var(--accent);
   background: var(--accent-weak);
 }
-.swatch {
-  display: inline-block;
-  width: 0.7rem;
-  height: 0.7rem;
-  border-radius: 1px;
-}
 .section {
   margin: 1.5rem 0;
 }
@@ -524,11 +518,6 @@ details > summary {
 .scanner video {
   width: min(360px, 90vw);
   background: #000;
-}
-.category-list li {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
 }
 .trash-item {
   display: flex;
@@ -2270,8 +2259,18 @@ details > summary {
   flex-wrap: wrap;
 }
 .ocean.compact .tool-button {
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 10px;
+}
+/* Five named tools fit one row of a phone only as words; the names are what tell them apart. */
+.ocean.compact .tool-button svg {
+  display: none;
+}
+.ocean.compact .selection-bar {
+  width: calc(100% - 16px);
+  max-width: none;
+  /* above the zoom buttons in the corner */
+  bottom: 60px;
 }
 /* An open note rises from the bottom over the world, wherever its card lies. */
 .ocean.compact .focus-box {
@@ -2357,4 +2356,55 @@ details > summary {
   right: 0.75rem;
   bottom: calc(68px + env(safe-area-inset-bottom));
   max-width: none;
+}
+
+/* groups: the person's own sets of notes, shown together by selecting them where they lie */
+.note-groups {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 10px 0 4px;
+}
+.note-groups-label {
+  color: var(--muted);
+}
+.group-chip {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  padding-left: 8px;
+}
+.group-chip .icon-button {
+  min-width: 32px;
+  min-height: 32px;
+}
+.group-input {
+  display: flex;
+  gap: 6px;
+  flex: 1 1 100%;
+}
+.group-input input {
+  flex: 1;
+  min-width: 0;
+}
+.group-list > li {
+  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
+}
+.group-list summary {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  cursor: pointer;
+  min-height: 44px;
+  align-items: center;
+}
+.group-name {
+  font-weight: 600;
+}
+.group-list .row {
+  flex-wrap: wrap;
+  margin: 8px 0;
 }

@@ -12,10 +12,10 @@ const SettingsPage = lazy(() => import('../app/SettingsPage').then((m) => ({ def
 import { semanticSearch } from '../ai/engine';
 import { useOcean } from './actions';
 
-export type Panel = 'search' | 'catalog' | 'menu' | 'settings' | 'workspaces' | 'views' | 'connect' | 'trash' | null;
+export type Panel = 'search' | 'catalog' | 'menu' | 'settings' | 'workspaces' | 'views' | 'connect' | 'trash' | 'groups' | null;
 
 /** A temporary layer over the world; closing it returns focus to where it was (FIND-01). */
-function Sheet({ title, onClose, children, wide = false }: { title: string; onClose(): void; children: React.ReactNode; wide?: boolean }) {
+export function Sheet({ title, onClose, children, wide = false }: { title: string; onClose(): void; children: React.ReactNode; wide?: boolean }) {
   return (
     <div className={`sheet${wide ? ' wide' : ''}`} role="dialog" aria-label={title} onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), onClose())}>
       <header>

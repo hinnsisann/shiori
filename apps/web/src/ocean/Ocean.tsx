@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { Anchor, CalendarDays, Ellipsis, Lightbulb, Smartphone, Maximize, Minus, PencilRuler, Plus, Search, Settings, Trash2, Waypoints, X } from 'lucide-react';
+import { Anchor, CalendarDays, Ellipsis, Group, Lightbulb, Smartphone, Maximize, Minus, PencilRuler, Plus, Search, Settings, Trash2, Waypoints, X } from 'lucide-react';
 import {
   HARBOR_PLACEMENT,
   addIngredient,
@@ -70,6 +70,7 @@ import type { StudioTarget } from '../views/StudioView';
 import type { CalendarTarget } from '../views/CalendarView';
 import { FocusCreative } from './FocusCreative';
 import type { NodeFlags } from './Nodes';
+import { GroupInput, GroupsPanel } from './Groups';
 import { CatalogPanel, ConnectSheet, SearchPanel, SettingsPanel, TrashSheet, ViewsPanel, WorkspacesPanel } from './Overlays';
 import type { Panel } from './Overlays';
 import { UndoStack } from './undo';
@@ -242,6 +243,7 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
   const [cameraReady, setCameraReady] = useState(false);
   // GO pressed on a concept in the harbor: its panel opens at the start step (Rev.2.2 09.4).
   const [goFor, setGoFor] = useState<string | null>(null);
+  const [grouping, setGrouping] = useState(false);
 
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -897,6 +899,17 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
       startCraft: (ids) => thinkHere(ids).catch((e) => notify(describeStorageError(e), 'error')),
       sendToStudio: (m) => sendToStudio(m).catch((e) => notify(describeStorageError(e), 'error')),
       showView: setView,
+      showGroup: (groupId) => {
+        const w = live.current.world;
+        const items = [...w.notes.values()].filter((n) => n.categoryIds.includes(groupId)).flatMap((n) => w.items.get(`memory:${n.id}`) ?? []);
+        if (!items.length) return notify('このグループの記憶は空間にありません');
+        setView('space');
+        setFocusId(null);
+        setSelected(new Set(items.map((it) => it.id)));
+        // The person asked to see them together, so the camera frames them; none of them moves.
+        store.remember(live.current.focusId);
+        store.animateTo(fitCamera(boundsOf(items), store.size));
+      },
       showInCalendar: (noteId) => {
         const note = live.current.world.notes.get(noteId);
         if (!note) return;
@@ -916,7 +929,7 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
       openBench: (id, ids, show) => openBench(id, ids, show).catch((e) => notify(describeStorageError(e), 'error')),
       growConcept: (ids, ai, workspaceId) => growConcept(ids, ai, workspaceId).catch((e) => notify(e instanceof Error ? e.message : String(e), 'error')),
     }),
-    [world, jumpTo, connect, disconnect, startLink, deleteWorkspace, undo, thinkHere, addToWorkspace, rethink, fitZone, growConcept, notify, openBench, sendToStudio, setStickySize],
+    [world, jumpTo, connect, disconnect, startLink, deleteWorkspace, undo, thinkHere, addToWorkspace, rethink, fitZone, growConcept, notify, openBench, sendToStudio, setStickySize, store],
   );
 
   const lastOffer = useRef(0);
@@ -1615,6 +1628,10 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
             <Anchor size={18} aria-hidden="true" />
             <span>構想</span>
           </button>
+          <button type="button" className={`tool-button${panel === 'groups' ? ' chosen' : ''}`} onClick={() => setPanel(panel === 'groups' ? null : 'groups')} title="自分で決めたグループをまとめて見る">
+            <Group size={18} aria-hidden="true" />
+            <span>グループ</span>
+          </button>
           <button type="button" className="tool-button" onClick={() => fitAll(true)} title="全体を見る（0）">
             <Maximize size={18} aria-hidden="true" />
             <span>全体</span>
@@ -1723,6 +1740,9 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
                 <button type="button" onClick={() => void actions.growConcept(selectedNotes, false)}>
                   構想にする
                 </button>
+                <button type="button" aria-expanded={grouping} onClick={() => setGrouping(!grouping)}>
+                  グループにまとめる
+                </button>
                 {settings.ai.enabled && settings.ai.llmModel && (
                   <button type="button" onClick={() => void actions.growConcept(selectedNotes, true)}>
                     AIと構想を育てる
@@ -1733,6 +1753,9 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
             <button type="button" className="icon-button" onClick={() => setSelected(new Set())} aria-label="選択を解除">
               <X size={16} />
             </button>
+            {grouping && !!selectedNotes.length && (
+              <GroupInput notes={selectedNotes.flatMap((id) => world.notes.get(id) ?? [])} onDone={() => setGrouping(false)} />
+            )}
           </div>
         )}
 
@@ -1772,6 +1795,11 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
         {view === 'space' && composer && (!focusId || composer.mode === 'near' || composer.workspaceId) && (
           <div ref={composerBox} className="composer-box ui">
             <Composer key={`${composer.at.x},${composer.at.y}`} autoFocus={composer.autoFocus} onSaved={(note) => void saved(note, composer).catch((e) => notify(describeStorageError(e), 'error'))} onClose={() => setComposer(null)} />
+          </div>
+        )}
+        {panel === 'groups' && (
+          <div className="ui">
+            <GroupsPanel onClose={closePanel} />
           </div>
         )}
         {panel === 'catalog' && (

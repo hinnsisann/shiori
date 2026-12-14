@@ -9,6 +9,7 @@ import { useNotify, useRepo, useSettings } from '../app/context';
 import { requestPersistence } from '../app/useDraft';
 import { noteFollowUp } from '../app/recall';
 import { useOcean } from './actions';
+import { NoteGroups } from './Groups';
 
 type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error';
 
@@ -672,6 +673,7 @@ export function FocusNote({ note, itemId, onClose }: { note: Note; itemId?: stri
       )}
       {extra === 'history' && <History note={note} onClose={() => setExtra(null)} />}
       {extra === 'around' && <AroundThen note={note} />}
+      <NoteGroups note={note} />
       <Links note={note} />
       <CreativeUses note={note} />
       <Neighbours note={note} />

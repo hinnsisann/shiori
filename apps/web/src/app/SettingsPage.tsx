@@ -3,9 +3,8 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { formatBytes, formatDate, noteTitle } from '@shiori/core';
 import type { LayoutMode, RecallMode } from '@shiori/core';
-import { describeStorageError, draftEntity, exportBackup, importBackup } from '@shiori/storage';
-import type { Category } from '@shiori/core';
-import { useAllNotes, useCategories, useNotify, useRepo, useSettings } from './context';
+import { describeStorageError, exportBackup, importBackup } from '@shiori/storage';
+import { useAllNotes, useNotify, useRepo, useSettings } from './context';
 import { addDemoData, inDemoSpace, removeDemoData, switchSpace } from './demo';
 import { downloadBlob, stamp } from './files';
 import { AiSection } from '../ai/AiSection';
@@ -16,7 +15,6 @@ import { restartTutorial } from './Tutorial';
 import { TrashSection } from './Trash';
 import { requestPersistence } from './useDraft';
 
-export const CATEGORY_COLORS = ['#7d8f69', '#6f8592', '#9a7b6f', '#7f7493', '#6e8f86', '#a08c5b', '#8c6f7a', '#857f74'];
 
 function BackupSection() {
   const repo = useRepo();
@@ -159,44 +157,6 @@ function DisplaySection() {
   );
 }
 
-function CategorySection() {
-  const repo = useRepo();
-  const categories = useCategories();
-  const [name, setName] = useState('');
-  const add = async () => {
-    if (!name.trim()) return;
-    await repo.put('category', draftEntity<Category>({ name: name.trim(), color: CATEGORY_COLORS[categories.size % CATEGORY_COLORS.length] }));
-    setName('');
-  };
-  return (
-    <section className="panel">
-      <h2>カテゴリ</h2>
-      <p className="muted small">分類は任意です。色だけでなく名前でも区別できます。</p>
-      <ul className="plain category-list">
-        {[...categories.values()].map((c) => (
-          <li key={c.id}>
-            <span className="swatch" style={{ background: c.color }} aria-hidden="true" />
-            <input defaultValue={c.name} aria-label="カテゴリ名" onBlur={(e) => e.target.value.trim() && e.target.value !== c.name && void repo.put('category', { ...c, name: e.target.value.trim() })} />
-            <select value={c.color} aria-label="色" onChange={(e) => void repo.put('category', { ...c, color: e.target.value })}>
-              {CATEGORY_COLORS.map((color, i) => (
-                <option key={color} value={color}>
-                  色{i + 1}
-                </option>
-              ))}
-            </select>
-          </li>
-        ))}
-      </ul>
-      <div className="row">
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="新しいカテゴリ" onKeyDown={(e) => e.key === 'Enter' && void add()} />
-        <button type="button" onClick={() => void add()}>
-          追加
-        </button>
-      </div>
-    </section>
-  );
-}
-
 function ConflictLink({ id }: { id: string }) {
   const ocean = useContext(OceanContext);
   const notes = useAllNotes();
@@ -294,7 +254,6 @@ export function SettingsPage({ compact = false, onClose }: { compact?: boolean; 
       <BackupSection />
       <DisplaySection />
       <StorageSection />
-      {!compact && <CategorySection />}
       <ConflictSection />
       <TrashSection />
       {!compact && <DemoSection />}
