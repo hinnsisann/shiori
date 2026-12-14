@@ -196,7 +196,7 @@ export function IngredientSheet({ workspace, onClose }: { workspace: Workspace; 
               </li>
             );
           })}
-          {!world.relations.length && <li className="muted small">まだ接続がありません。シナプスや記憶の「つなげる」で作れます。</li>}
+          {!world.relations.length && <li className="muted small">まだ接続がありません。記憶の「つなげる」で作れます。</li>}
         </ul>
       )}
       {tab === 'write' && (

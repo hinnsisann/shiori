@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Bookmark, BookmarkCheck, Ellipsis, Link2, Plus, Trash2, X } from 'lucide-react';
-import { RELATION_LABELS, formatDate, noteTitle, relationKind, neighbours } from '@shiori/core';
-import type { AiCandidate, Change, Note } from '@shiori/core';
+import { RELATION_LABELS, RELATION_TYPES, formatDate, noteTitle, relationKind, neighbours } from '@shiori/core';
+import type { AiCandidate, Change, Note, RelationKind } from '@shiori/core';
 import { describeStorageError } from '@shiori/storage';
 import { AttachmentView, NotePicker, RichText } from '../app/components';
 import { useNotify, useRepo, useSettings } from '../app/context';
@@ -311,6 +311,8 @@ function ReasonField({ relationId, reason }: { relationId: string; reason: strin
 
 function Links({ note }: { note: Note }) {
   const { world, jumpTo, disconnect } = useOcean();
+  const repo = useRepo();
+  const notify = useNotify();
   const settings = useSettings();
   const [exploring, setExploring] = useState(false);
   const [, setDeferred] = useState(0);
@@ -335,9 +337,15 @@ function Links({ note }: { note: Note }) {
                   <button type="button" className="link" onClick={() => jumpTo(`memory:${otherId}`)}>
                     {noteTitle(other, world.attachments.get(otherId))}
                   </button>
-                  <span className="muted small">
-                    {RELATION_LABELS[relationKind(r.type)]}・{r.origin === 'ai' ? `AI候補を承認（${r.modelId ?? '不明なモデル'}）` : r.origin === 'demo' ? 'デモ' : '手動'}
-                  </span>
+                  {/* The kind sets the shape of the line in the space; it was changed in the synapse view before. */}
+                  <select className="small" aria-label="つながりの種類" value={relationKind(r.type)} onChange={(e) => void repo.put('relation', { ...r, type: e.target.value as RelationKind }).catch((err) => notify(describeStorageError(err), 'error'))}>
+                    {RELATION_TYPES.map((k) => (
+                      <option key={k} value={k}>
+                        {RELATION_LABELS[k]}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="muted small">{r.origin === 'ai' ? `AI候補を承認（${r.modelId ?? '不明なモデル'}）` : r.origin === 'demo' ? 'デモ' : '手動'}</span>
                   <ReasonField relationId={r.id} reason={r.reason} />
                   <button type="button" className="link small" onClick={() => void disconnect(r.id)}>
                     解除
@@ -411,7 +419,7 @@ export function FocusNote({ note, itemId, onClose }: { note: Note; itemId?: stri
   const repo = useRepo();
   const notify = useNotify();
   const settings = useSettings();
-  const { world, connect, startLink, thinkHere, addToWorkspace, growConcept, openBench, sendToStudio, showView, showInCalendar, setStickySize } = useOcean();
+  const { world, connect, startLink, thinkHere, addToWorkspace, growConcept, openBench, sendToStudio, showInCalendar, setStickySize } = useOcean();
   // 04.2: the workshop in use is the last one visited; without one, a new workshop is started.
   const current = settings.lastWorkspaceId ? world.workspaces.get(settings.lastWorkspaceId) : undefined;
   const editor = useNoteEditor(note);
@@ -517,9 +525,6 @@ export function FocusNote({ note, itemId, onClose }: { note: Note; itemId?: stri
                 </button>
                 <button type="button" role="menuitem" onClick={() => run(() => sendToStudio({ noteIds: [note.id] }))}>
                   構想スタジオで使う
-                </button>
-                <button type="button" role="menuitem" onClick={() => (setMenu(false), showView('synapse'))}>
-                  シナプスで見る
                 </button>
                 <button type="button" role="menuitem" onClick={() => (setMenu(false), showInCalendar(note.id))}>
                   カレンダーでこの日を見る

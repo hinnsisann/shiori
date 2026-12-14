@@ -1,6 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import QRCode from 'qrcode';
-import jsQR from 'jsqr';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { formatDate } from '@shiori/core';
 import { STATUS_LABEL } from '@shiori/sync';
@@ -15,7 +13,9 @@ export function QrImage({ value, label }: { value: string; label: string }) {
   const [src, setSrc] = useState<string | null>(null);
   const [tooLarge, setTooLarge] = useState(false);
   useEffect(() => {
-    QRCode.toDataURL(value, { errorCorrectionLevel: 'L', margin: 2, width: 360 })
+    // The QR libraries load only when a code is shown or the camera is opened.
+    import('qrcode')
+      .then((QRCode) => QRCode.toDataURL(value, { errorCorrectionLevel: 'L', margin: 2, width: 360 }))
       .then((url) => {
         setSrc(url);
         setTooLarge(false);
@@ -48,7 +48,7 @@ export function QrScanner({ pick, onCode, onClose }: { pick(text: string): strin
     const canvas = document.createElement('canvas');
     (async () => {
       try {
-        const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+        const [s, { default: jsQR }] = await Promise.all([navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }), import('jsqr')]);
         if (closed) return s.getTracks().forEach((t) => t.stop());
         stream = s;
         const v = video.current!;

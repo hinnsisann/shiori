@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { ConnectPanel } from '../app/ConnectPanel';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { X } from 'lucide-react';
@@ -6,7 +6,9 @@ import { SearchIndex, compareNotes, formatDate, noteSummary, noteTitle } from '@
 import type { Camera, SearchFilters } from '@shiori/core';
 import { Snippet } from '../app/components';
 import { useCategories, useRepo, useSettings } from '../app/context';
-import { SettingsPage, TrashSection, TrashedWorkspaces } from '../app/SettingsPage';
+import { TrashSection, TrashedWorkspaces } from '../app/Trash';
+
+const SettingsPage = lazy(() => import('../app/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 import { semanticSearch } from '../ai/engine';
 import { useOcean } from './actions';
 
@@ -311,7 +313,9 @@ export function TrashSheet({ onClose }: { onClose(): void }) {
 export function SettingsPanel({ onClose }: { onClose(): void }) {
   return (
     <Sheet title="設定" onClose={onClose} wide>
-      <SettingsPage onClose={onClose} />
+      <Suspense fallback={<p className="muted">読み込み中…</p>}>
+        <SettingsPage onClose={onClose} />
+      </Suspense>
     </Sheet>
   );
 }

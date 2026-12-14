@@ -1,11 +1,13 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ArrowLeft, Mic, MonitorSmartphone, Plus, Search, Settings, Square, Trash2 } from 'lucide-react';
 import { SearchIndex, formatDate, isSafeUrl, noteTitle } from '@shiori/core';
 import { STATUS_LABEL } from '@shiori/sync';
 import { AttachmentView, DemoBadge, FileChips, Logo, RichText, Snippet } from '../app/components';
 import { useAttachments, useBookmarks, useCategories, useNotes, useNotify, useRepo } from '../app/context';
-import { SettingsPage, TrashSection } from '../app/SettingsPage';
+import { TrashSection } from '../app/Trash';
+
+const SettingsPage = lazy(() => import('../app/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 import { ConnectPanel } from '../app/ConnectPanel';
 import { PHONE_STEPS, Tutorial } from '../app/Tutorial';
 import { useSyncView } from '../app/syncManager';
@@ -278,7 +280,7 @@ export function MobileApp() {
         <Route path="/" element={<Compose />} />
         <Route path="/list" element={<NoteList />} />
         <Route path="/note/:id" element={<NoteView />} />
-        <Route path="/settings" element={<div className="m-page"><BackButton /><SettingsPage compact /></div>} />
+        <Route path="/settings" element={<div className="m-page"><BackButton /><Suspense fallback={null}><SettingsPage compact /></Suspense></div>} />
         <Route
           path="/trash"
           element={
@@ -299,7 +301,7 @@ export function MobileApp() {
             </div>
           }
         />
-        <Route path="/pair" element={<div className="m-page"><SettingsPage compact /></div>} />
+        <Route path="/pair" element={<div className="m-page"><Suspense fallback={null}><SettingsPage compact /></Suspense></div>} />
         <Route path="*" element={<Compose />} />
       </Routes>
     </div>

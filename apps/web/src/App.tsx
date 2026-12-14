@@ -1,8 +1,11 @@
 import { HashRouter } from 'react-router';
 import type { Repo } from '@shiori/storage';
 import { NoticeProvider, RepoProvider, useMediaQuery, useSettings } from './app/context';
-import { MobileApp } from './mobile/MobileApp';
-import { Ocean } from './ocean/Ocean';
+import { Suspense, lazy } from 'react';
+
+// The phone never loads the PC world and the PC never loads the phone screens (SPEC_REDESIGN 3.5).
+const MobileApp = lazy(() => import('./mobile/MobileApp').then((m) => ({ default: m.MobileApp })));
+const Ocean = lazy(() => import('./ocean/Ocean').then((m) => ({ default: m.Ocean })));
 
 function Shell() {
   const settings = useSettings();
@@ -10,7 +13,7 @@ function Shell() {
   const narrow = useMediaQuery('(max-width: 767px), (hover: none) and (pointer: coarse) and (max-height: 500px)');
   const mobile = settings.layoutMode === 'mobile' || (settings.layoutMode === 'auto' && narrow);
   // The PC is one world (WORLD-01); /settings and /pair open as layers inside it.
-  return mobile ? <MobileApp /> : <Ocean />;
+  return <Suspense fallback={null}>{mobile ? <MobileApp /> : <Ocean />}</Suspense>;
 }
 
 export function App({ repo }: { repo: Repo }) {

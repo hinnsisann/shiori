@@ -86,7 +86,7 @@ export function CalendarView({ target, onTarget }: { target: CalendarTarget; onT
     <section className="view-pane calendar" aria-label="カレンダー">
       <header className="view-head">
         <h2>カレンダー</h2>
-        <p className="muted small">いつ何を書いたかから記憶をたどる場所です。予定は書き込みません。記録した日時は自動で並びます。</p>
+        <p className="muted">いつ書いたかから記憶をたどる</p>
       </header>
       <div className="cal-bar">
         <div className="choices" role="radiogroup" aria-label="時間の単位">

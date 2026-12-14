@@ -14,11 +14,10 @@ export interface TutorialStep {
 /** SPEC_EASE 02, PC: seven short steps on the real screen. */
 export const PC_STEPS: TutorialStep[] = [
   { title: 'ShiOri へようこそ', text: '思いついたことを記録し、つなげ、育てるための場所です。整理はしなくてかまいません。' },
-  { title: 'メモを書く', text: '右下の「＋」を押して、何か一行書いてみてください。Ctrl+Enter か「残す」で保存されます。', target: '.new-memo', until: 'note' },
-  { title: 'メモを探す', text: '右上の虫めがねで、書いたことを探せます。左の「カレンダー」からは、いつ書いたかでたどれます。', target: '[aria-label="探す"]' },
-  { title: '思考空間', text: 'メモは付箋として空間に置かれます。ドラッグで動かし、ホイールで寄ったり引いたりできます。', target: '.view-tabs button:nth-child(1)' },
-  { title: 'シナプス', text: 'メモどうしのつながりを、点と線で見られます。自分でつなげることも、AI の候補を確かめることもできます。', target: '.view-tabs button:nth-child(2)' },
-  { title: '構想スタジオ', text: '複数のメモを材料に、新しい構想や作品を育てます。AI がなくても使えます。', target: '.view-tabs button:nth-child(3)' },
+  { title: 'メモを書く', text: '左下の「＋」を押して、何か一行書いてみてください。Ctrl+Enter か「残す」で保存されます。', target: '.new-memo', until: 'note' },
+  { title: 'メモを探す', text: '左の「探す」で、書いたことを探せます。「カレンダー」からは、いつ書いたかでたどれます。', target: '.view-tabs [aria-label="探す"]' },
+  { title: '思考空間', text: 'メモは付箋として空間に置かれ、つながりは線で見えます。線の形がつながりの種類、薄い点線は AI の候補です。ドラッグで動かし、ホイールで寄ったり引いたりできます。', target: '.view-tabs button:nth-child(1)' },
+  { title: '構想スタジオ', text: '複数のメモを材料に、新しい構想や作品を育てます。AI がなくても使えます。', target: '.view-tabs button:nth-child(2)' },
   { title: 'スマートフォンと接続', text: 'このアイコンで QR を出し、スマートフォンの ShiOri で読み取るだけで同期します。', target: '.connect-icon' },
 ];
 

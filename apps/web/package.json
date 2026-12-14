@@ -11,8 +11,6 @@
     "@shiori/core": "*",
     "@shiori/storage": "*",
     "@shiori/sync": "*",
-    "@xyflow/react": "^12.12.1",
-    "d3-force": "^3.0.1",
     "dexie-react-hooks": "^4.4.0",
     "jsqr": "^1.4.0",
     "lucide-react": "^0.577.0",

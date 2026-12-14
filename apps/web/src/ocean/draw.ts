@@ -1,5 +1,5 @@
-import { ZONE_HEAD, toScreen } from '@shiori/core';
-import type { Camera, Point, Size } from '@shiori/core';
+import { ZONE_HEAD, relationKind, toScreen } from '@shiori/core';
+import type { Camera, Point, RelationKind, Size } from '@shiori/core';
 import type { Item, World } from './useWorld';
 
 /** Level of detail: 0 far (dots), 1 dots with names, 2 near (DOM content). Focus is the editor itself. */
@@ -16,18 +16,20 @@ export function nextLod(prev: Lod, z: number): Lod {
 
 export const initialLod = (z: number): Lod => (z < STEPS[0] ? 0 : z < STEPS[1] ? 1 : 2);
 
-const INK = '#222222';
-const SUB = '#555555';
-const WEAK = '#707070';
-const LINE = '#c4c4c4';
-const DARK = '#444444';
-const BG = '#fafafa';
+// Kept in step with the tokens in styles.css.
+const INK = '#161616';
+const SUB = '#333333';
+const WEAK = '#6b6b66';
+const LINE = '#9a9a95';
+const DARK = '#333333';
+const BG = '#f6f6f4';
+const ACCENT = '#1d4f7c';
 const FONT = '"Hiragino Sans", "Yu Gothic UI", Meiryo, system-ui, sans-serif';
 // Rev.2.2 03.2: a zone is told apart by a slightly darker ground, a thin border and its title.
-const ZONE_BG = '#f0f0f0';
-const ZONE_BORDER = '#d6d6d6';
-const ZONE_BORDER_ACTIVE = '#a3a3a3';
-const ZONE_DESCRIPTION = '#737373';
+const ZONE_BG = '#efefec';
+const ZONE_BORDER = '#d6d6d2';
+const ZONE_BORDER_ACTIVE = '#a8a8a3';
+const ZONE_DESCRIPTION = '#555555';
 const SURFACE = '#ffffff';
 
 export const isZone = (it: Item) => it.kind === 'harbor' || (it.kind === 'workspace' && it.variant === 'workshop');
@@ -40,6 +42,19 @@ export function dotRadius(degree: number, lod: Lod): number {
   return lod === 0 ? Math.max(2.5, r * 0.85) : r;
 }
 
+/** The kind of a link is told by the shape of its line, never by colour alone (SPEC_STUDIO 3-2). */
+export const RELATION_LINE: Record<RelationKind, { dash: number[]; width: number }> = {
+  similarity: { dash: [], width: 1.2 },
+  principle: { dash: [], width: 2.6 },
+  complement: { dash: [7, 4], width: 1.4 },
+  analogy: { dash: [10, 3, 2, 3], width: 1.4 },
+  contrast: { dash: [2, 3], width: 1.6 },
+  evolution: { dash: [], width: 1.4 },
+  context: { dash: [4, 2, 1, 2], width: 1.2 },
+  unknown: { dash: [], width: 1 },
+};
+const CANDIDATE_DASH = [3, 4];
+
 export interface DrawState {
   world: World;
   cam: Camera;
@@ -51,7 +66,6 @@ export interface DrawState {
   labelFor(item: Item): string;
   /** Notes offered by resurfacing mode A: drawn with a thin outline. */
   recall: ReadonlySet<string>;
-  showAllLinks: boolean;
   connectFrom: Item | null;
   pointer: Point | null;
   band: { x0: number; y0: number; x1: number; y1: number } | null;
@@ -90,26 +104,30 @@ export function drawWorld(ctx: CanvasRenderingContext2D, state: DrawState) {
 
   drawZones(ctx, state);
 
-  // Links sit under everything else (LOD-04). Lines are tested by their own bounds, not only their ends.
-  ctx.lineWidth = 1;
+  // Every link is always drawn, so the space itself is the map of relations (SPEC_REDESIGN 3.2).
+  // While something is chosen its links come forward in 藍 and the rest step back; the camera stays.
+  // Links sit under everything else (LOD-04) and are tested by their own bounds, not only their ends.
+  const thin = lod === 0 ? 0.7 : 1;
   for (const r of world.relations) {
     const a = item('memory', r.sourceNoteId);
     const b = item('memory', r.targetNoteId);
     if (!a || !b) continue;
-    const emphasised = near.has(a.id) || near.has(b.id);
-    const hub = (world.degree.get(r.sourceNoteId) ?? 0) >= 3 || (world.degree.get(r.targetNoteId) ?? 0) >= 3;
-    if (!state.showAllLinks && !emphasised && lod === 0 && !hub) continue;
     const [p, q] = segment(state, a, b);
     if (!inView(p, q, size)) continue;
-    ctx.strokeStyle = emphasised ? DARK : LINE;
-    ctx.globalAlpha = emphasised || state.showAllLinks ? 1 : lod === 0 ? 0.6 : 0.85;
-    ctx.setLineDash([]);
+    const emphasised = near.has(a.id) || near.has(b.id);
+    const line = RELATION_LINE[relationKind(r.type)];
+    ctx.strokeStyle = emphasised ? ACCENT : LINE;
+    ctx.globalAlpha = emphasised || !near.size ? 1 : 0.35;
+    ctx.lineWidth = line.width * thin * (emphasised ? 1.3 : 1);
+    ctx.setLineDash(line.dash);
     ctx.beginPath();
     ctx.moveTo(p.x, p.y);
     ctx.lineTo(q.x, q.y);
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
+  ctx.setLineDash([]);
+  ctx.lineWidth = 1;
 
   // Links drawn on old boards between cards stay where the user put them.
   for (const e of world.edges) {
@@ -125,25 +143,26 @@ export function drawWorld(ctx: CanvasRenderingContext2D, state: DrawState) {
     ctx.stroke();
   }
 
-  // AI candidates: dashed, only around the note being looked at, at most three (11.1 step 6).
+  // AI candidates stay faint dotted until the person accepts them; around the chosen note they come forward.
   const anchorId = state.focusId ?? (state.selected.size === 1 ? [...state.selected][0] : null);
-  if (anchorId?.startsWith('memory:')) {
-    const noteId = anchorId.slice('memory:'.length);
-    const shown = world.candidates.filter((c) => !c.exploratory && (c.sourceId === noteId || c.targetId === noteId)).slice(0, 3);
+  ctx.setLineDash(CANDIDATE_DASH);
+  for (const c of world.candidates) {
+    if (c.exploratory) continue;
+    const a = item('memory', c.sourceId);
+    const b = item('memory', c.targetId);
+    if (!a || !b) continue;
+    const [p, q] = segment(state, a, b);
+    if (!inView(p, q, size)) continue;
+    const emphasised = near.has(a.id) || near.has(b.id);
     ctx.strokeStyle = WEAK;
-    ctx.setLineDash([5, 4]);
-    for (const c of shown) {
-      const a = item('memory', c.sourceId);
-      const b = item('memory', c.targetId);
-      if (!a || !b) continue;
-      const [p, q] = segment(state, a, b);
-      ctx.beginPath();
-      ctx.moveTo(p.x, p.y);
-      ctx.lineTo(q.x, q.y);
-      ctx.stroke();
-    }
-    ctx.setLineDash([]);
+    ctx.globalAlpha = emphasised ? 1 : 0.45;
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(q.x, q.y);
+    ctx.stroke();
   }
+  ctx.globalAlpha = 1;
+  ctx.setLineDash([]);
 
   // Concept → source notes, shown when the concept is the one being looked at.
   if (anchorId?.startsWith('concept:')) {
@@ -206,7 +225,7 @@ function drawZones(ctx: CanvasRenderingContext2D, state: DrawState) {
       if (lod < 2 && it.w * cam.z > 80) {
         ctx.fillStyle = ZONE_DESCRIPTION;
         ctx.textBaseline = 'top';
-        ctx.font = `13px ${FONT}`;
+        ctx.font = `14px ${FONT}`;
         ctx.fillText(lod === 1 ? '作業台 — 材料 → 組み合わせ方 → 生まれた可能性' : '作業台', a.x + 8, a.y + 8);
       }
       continue;
@@ -227,14 +246,14 @@ function drawZones(ctx: CanvasRenderingContext2D, state: DrawState) {
     const title = it.kind === 'harbor' ? HARBOR_TITLE : state.labelFor(it);
     ctx.textBaseline = 'top';
     ctx.fillStyle = INK;
-    const px = Math.max(13, Math.min(24, 24 * cam.z * 2));
+    const px = Math.max(14, Math.min(24, 24 * cam.z * 2));
     ctx.font = `600 ${px}px ${FONT}`;
     const inset = Math.min(12, w / 10);
     // Too small to hold its title: the title sits just above it.
     const fits = ctx.measureText(title).width + inset * 2 <= w && px + inset * 2 <= Math.max(h, ZONE_HEAD * cam.z);
     ctx.fillText(title, a.x + (fits ? inset : 0), fits ? a.y + inset : a.y - px - 4);
     if (lod === 1 && fits) {
-      ctx.font = `13px ${FONT}`;
+      ctx.font = `14px ${FONT}`;
       ctx.fillStyle = ZONE_DESCRIPTION;
       ctx.fillText(it.kind === 'harbor' ? ZONE_ROLE.harbor : ZONE_ROLE.workshop, a.x + inset, a.y + inset + px + 6);
     }
@@ -257,7 +276,7 @@ function drawFar(ctx: CanvasRenderingContext2D, state: DrawState) {
     const degree = it.kind === 'memory' ? (world.degree.get(it.targetId) ?? 0) : focal ? 6 : 4;
     const r = dotRadius(degree, lod);
     const selected = state.selected.has(it.id) || state.focusId === it.id;
-    ctx.fillStyle = it.kind === 'concept' ? INK : selected ? INK : DARK;
+    ctx.fillStyle = selected ? ACCENT : it.kind === 'concept' ? INK : DARK;
     ctx.strokeStyle = DARK;
     ctx.beginPath();
     if (it.kind === 'concept') {
@@ -279,7 +298,7 @@ function drawFar(ctx: CanvasRenderingContext2D, state: DrawState) {
     }
     ctx.lineWidth = 1;
     if (selected || state.recall.has(it.id)) {
-      ctx.strokeStyle = selected ? INK : WEAK;
+      ctx.strokeStyle = selected ? ACCENT : WEAK;
       ctx.beginPath();
       ctx.arc(p.x, p.y, r + 4, 0, Math.PI * 2);
       ctx.stroke();
@@ -292,7 +311,7 @@ function drawFar(ctx: CanvasRenderingContext2D, state: DrawState) {
 
   labels.sort((a, b) => b.priority - a.priority);
   const taken: { x0: number; y0: number; x1: number; y1: number }[] = [];
-  ctx.font = `12px ${FONT}`;
+  ctx.font = `14px ${FONT}`;
   ctx.textBaseline = 'middle';
   let count = 0;
   const max = lod === 0 ? 14 : 400;
@@ -302,14 +321,14 @@ function drawFar(ctx: CanvasRenderingContext2D, state: DrawState) {
     if (text.length > 14) text = `${text.slice(0, 13)}…`;
     const w = ctx.measureText(text).width;
     const x0 = l.p.x + l.r + 5;
-    const box = { x0, y0: l.p.y - 8, x1: x0 + w, y1: l.p.y + 8 };
+    const box = { x0, y0: l.p.y - 10, x1: x0 + w, y1: l.p.y + 10 };
     if (box.x1 < 0 || box.x0 > state.size.width || box.y1 < 0 || box.y0 > state.size.height) continue;
     // Lower-priority names give way; the note itself stays drawn and searchable (LOD-03).
     if (taken.some((t) => box.x0 < t.x1 && t.x0 < box.x1 && box.y0 < t.y1 && t.y0 < box.y1)) continue;
     taken.push(box);
     ctx.fillStyle = BG;
     ctx.globalAlpha = 0.85;
-    ctx.fillRect(box.x0 - 2, box.y0, w + 4, 16);
+    ctx.fillRect(box.x0 - 2, box.y0, w + 4, 20);
     ctx.globalAlpha = 1;
     ctx.fillStyle = l.item.kind === 'workspace' ? INK : SUB;
     ctx.fillText(text, x0, l.p.y);

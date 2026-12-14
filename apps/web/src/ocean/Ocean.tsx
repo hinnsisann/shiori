@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { Anchor, CalendarDays, Ellipsis, Lightbulb, Smartphone, Maximize, Minus, PencilRuler, Plus, Search, Settings, Share2, Trash2, Waypoints, X } from 'lucide-react';
+import { Anchor, CalendarDays, Ellipsis, Lightbulb, Smartphone, Maximize, Minus, PencilRuler, Plus, Search, Settings, Trash2, Waypoints, X } from 'lucide-react';
 import {
   HARBOR_PLACEMENT,
   addIngredient,
@@ -66,9 +66,8 @@ import { FocusNote } from './FocusNote';
 import { FocusWorkspace } from './FocusWorkspace';
 import { CardNode, ConceptNode, MemoryNode, WorkspaceLabel, ZoneHead } from './Nodes';
 import { CraftBench, craftOf } from './CraftBench';
-import { SynapseView } from '../views/SynapseView';
-import { StudioView, type StudioTarget } from '../views/StudioView';
-import { CalendarView, type CalendarTarget } from '../views/CalendarView';
+import type { StudioTarget } from '../views/StudioView';
+import type { CalendarTarget } from '../views/CalendarView';
 import { FocusCreative } from './FocusCreative';
 import type { NodeFlags } from './Nodes';
 import { CatalogPanel, ConnectSheet, SearchPanel, SettingsPanel, TrashSheet, ViewsPanel, WorkspacesPanel } from './Overlays';
@@ -76,6 +75,10 @@ import type { Panel } from './Overlays';
 import { UndoStack } from './undo';
 import { useWorld } from './useWorld';
 import type { Item, World } from './useWorld';
+
+// Loaded when first opened, so opening ShiOri reads less (SPEC_REDESIGN 3.5).
+const StudioView = lazy(() => import('../views/StudioView').then((m) => ({ default: m.StudioView })));
+const CalendarView = lazy(() => import('../views/CalendarView').then((m) => ({ default: m.CalendarView })));
 
 /** DOM nodes exist only for what is on screen plus this margin (WORLD-03). */
 const DOM_MARGIN_PX = 150;
@@ -232,7 +235,7 @@ export function Ocean() {
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   // Everything the canvas needs, read inside animation frames without re-rendering React.
-  const live = useRef({ world, lod, selected, focusId, encounters, highlight, showAllLinks: settings.showAllLinks, linkFrom });
+  const live = useRef({ world, lod, selected, focusId, encounters, highlight, linkFrom });
   const [view, setView] = useState<View>('space');
   const syncView = useSyncView();
   const viewRef = useRef(view);
@@ -247,7 +250,7 @@ export function Ocean() {
   const lodRef = useRef<Lod>(2);
   const domKey = useRef('');
 
-  live.current = { world, lod, selected, focusId, encounters, highlight, showAllLinks: settings.showAllLinks, linkFrom };
+  live.current = { world, lod, selected, focusId, encounters, highlight, linkFrom };
   const encountered = new Set(encounters.map((e) => e.noteId));
 
   const labelFor = useCallback(
@@ -302,7 +305,6 @@ export function Ocean() {
       focusId: s.focusId,
       labelFor,
       recall,
-      showAllLinks: s.showAllLinks,
       connectFrom: c?.from ?? null,
       pointer: c?.p ?? null,
       band: gesture.current?.kind === 'band' ? { x0: gesture.current.x0, y0: gesture.current.y0, x1: gesture.current.x1, y1: gesture.current.y1 } : null,
@@ -378,7 +380,7 @@ export function Ocean() {
   // State changes that the canvas or the anchored panels depend on.
   useEffect(() => {
     sync();
-  }, [sync, world, selected, focusId, highlight, settings.showAllLinks, lod]);
+  }, [sync, world, selected, focusId, highlight, lod]);
 
   useEffect(() => {
     const el = root.current!;
@@ -1567,25 +1569,27 @@ export function Ocean() {
           )}
         </h1>
         <div className="ocean-top ui">
-          <button type="button" className="icon-button" onClick={() => setPanel('search')} data-tip="探す（Ctrl+K）" aria-label="探す">
-            <Search size={18} />
+          <button type="button" className="tool-button" onClick={goWorkshops} title="作業場へ移動（W）">
+            <PencilRuler size={18} aria-hidden="true" />
+            <span>作業場</span>
           </button>
-          <button type="button" className="icon-button" onClick={goWorkshops} data-tip="作業場（W）" aria-label="作業場">
-            <PencilRuler size={18} />
+          <button type="button" className="tool-button" onClick={goHarbor} title="構想・創作準備へ移動（L）">
+            <Anchor size={18} aria-hidden="true" />
+            <span>構想</span>
           </button>
-          <button type="button" className="icon-button" onClick={goHarbor} data-tip="構想・創作準備（L）" aria-label="構想・創作準備">
-            <Anchor size={18} />
+          <button type="button" className="tool-button" onClick={() => fitAll(true)} title="全体を見る（0）">
+            <Maximize size={18} aria-hidden="true" />
+            <span>全体</span>
           </button>
-          <button type="button" className="icon-button connect-icon" onClick={() => setPanel('connect')} data-tip="スマートフォンと接続" aria-label="スマートフォンと接続">
-            <Smartphone size={18} />
+          <button type="button" className="tool-button connect-icon" onClick={() => setPanel('connect')} title="スマートフォンと接続" aria-label="スマートフォンと接続">
+            <Smartphone size={18} aria-hidden="true" />
+            <span>スマホ</span>
             <span className={`sync-dot sync-${syncView.status}`} aria-hidden="true" />
           </button>
-          <button type="button" className="icon-button" onClick={() => fitAll(true)} data-tip="全体を見る（0）" aria-label="全体を見る">
-            <Maximize size={18} />
-          </button>
           <span className="menu-anchor">
-            <button type="button" className="icon-button" onClick={() => setPanel(panel === 'menu' ? null : 'menu')} aria-expanded={panel === 'menu'} aria-haspopup="menu" data-tip="その他" aria-label="その他">
-              <Ellipsis size={18} />
+            <button type="button" className="tool-button" onClick={() => setPanel(panel === 'menu' ? null : 'menu')} aria-expanded={panel === 'menu'} aria-haspopup="menu" aria-label="その他">
+              <Ellipsis size={18} aria-hidden="true" />
+              <span>その他</span>
             </button>
             {panel === 'menu' && (
               <div className="menu right" role="menu">
@@ -1620,9 +1624,6 @@ export function Ocean() {
                   }}
                 >
                   最後に考えていた記憶へ
-                </button>
-                <button type="button" role="menuitemcheckbox" aria-checked={settings.showAllLinks} onClick={() => void repo.updateSettings({ showAllLinks: !settings.showAllLinks }).then(() => setPanel(null))}>
-                  {settings.showAllLinks ? '✓ ' : ''}すべてのつながりを表示
                 </button>
                 <button type="button" role="menuitem" onClick={() => setPanel('settings')}>
                   設定
@@ -1735,11 +1736,6 @@ export function Ocean() {
             <Composer key={`${composer.at.x},${composer.at.y}`} autoFocus={composer.autoFocus} onSaved={(note) => void saved(note, composer).catch((e) => notify(describeStorageError(e), 'error'))} onClose={() => setComposer(null)} />
           </div>
         )}
-        {panel === 'search' && (
-          <div className="ui">
-            <SearchPanel onClose={closePanel} />
-          </div>
-        )}
         {panel === 'catalog' && (
           <div className="ui">
             <CatalogPanel onClose={closePanel} />
@@ -1768,7 +1764,6 @@ export function Ocean() {
         {(
           [
             ['space', '思考空間', Waypoints, '記憶を自由に置く'],
-            ['synapse', 'シナプス', Share2, '記憶どうしの関係を見る'],
             ['studio', '構想スタジオ', Lightbulb, '記憶から形を作る'],
             ['calendar', 'カレンダー', CalendarDays, 'いつ書いたかから記憶をたどる'],
           ] as const
@@ -1779,6 +1774,10 @@ export function Ocean() {
           </button>
         ))}
         <span className="view-tabs-gap" aria-hidden="true" />
+        <button type="button" className={panel === 'search' ? 'chosen' : ''} onClick={() => setPanel(panel === 'search' ? null : 'search')} title="記憶を探す（Ctrl+K）" aria-label="探す">
+          <Search size={18} aria-hidden="true" />
+          <span>探す</span>
+        </button>
         <button type="button" className={panel === 'trash' ? 'chosen' : ''} onClick={() => setPanel(panel === 'trash' ? null : 'trash')} title="削除した記憶を見る・戻す">
           <Trash2 size={18} aria-hidden="true" />
           <span>ゴミ箱</span>
@@ -1789,8 +1788,9 @@ export function Ocean() {
         </button>
       </nav>
       {/* Opened from any view, so they sit above the views rather than inside the space. */}
-      {(panel === 'settings' || panel === 'connect' || panel === 'trash') && (
+      {(panel === 'search' || panel === 'settings' || panel === 'connect' || panel === 'trash') && (
         <div className="ui top-sheet">
+          {panel === 'search' && <SearchPanel onClose={closePanel} />}
           {panel === 'settings' && <SettingsPanel onClose={closePanel} />}
           {panel === 'connect' && <ConnectSheet onClose={closePanel} />}
           {panel === 'trash' && <TrashSheet onClose={closePanel} />}
@@ -1814,9 +1814,10 @@ export function Ocean() {
           )}
         </>
       )}
-      {view === 'synapse' && <SynapseView />}
-      {view === 'studio' && <StudioView target={studio} onOpen={setStudio} />}
-      {view === 'calendar' && <CalendarView target={calendar} onTarget={setCalendar} />}
+      <Suspense fallback={null}>
+        {view === 'studio' && <StudioView target={studio} onOpen={setStudio} />}
+        {view === 'calendar' && <CalendarView target={calendar} onTarget={setCalendar} />}
+      </Suspense>
       <Tutorial steps={PC_STEPS} />
     </OceanContext.Provider>
   );

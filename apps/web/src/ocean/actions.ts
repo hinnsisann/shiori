@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react';
 import type { UndoEntry } from './undo';
 
 /** SPEC_STUDIO 1: three ways of looking at the same notes. */
-export type View = 'space' | 'synapse' | 'studio' | 'calendar';
+export type View = 'space' | 'studio' | 'calendar';
 export type StickySize = 'small' | 'normal' | 'large';
 export const STICKY_SCALE: Record<StickySize, number> = { small: 0.75, normal: 1, large: 1.6 };
 import type { World } from './useWorld';

@@ -1,32 +1,33 @@
 /* ShiOri 2.0 — monochrome and quiet (UI-01). One palette; no themes. */
 /* Rev.2.1 04.1: ocean-background #FAFAFA, surface #FFF, subtle #F2F2F2, hover #EEE,
-   ink #222/#555/#737373, lines #E5E5E5/#C8C8C8/#777, concept #333 on #FFF, focus ring #555. */
+   ink #161616/#333/#555 on #f6f6f4, lines #d6d6d2/#a8a8a3/#6b6b66, one accent 藍 #1d4f7c (SPEC_REDESIGN 3.3). */
 :root {
-  --bg: #fafafa;
-  --fg: #222222;
-  --sub: #555555;
-  --muted: #737373;
+  --bg: #f6f6f4;
+  --fg: #161616;
+  --sub: #333333;
+  --muted: #555555;
   --surface: #ffffff;
-  --subtle: #f2f2f2;
-  --hover: #eeeeee;
-  --selected: #f2f2f2;
-  --line: #e5e5e5;
-  --edge: #c8c8c8;
-  --line-strong: #777777;
-  --dark: #333333;
-  --focus-ring: #555555;
-  --accent: #222222;
-  --accent-weak: #e5e5e5;
-  --highlight: #444444;
+  --subtle: #efefec;
+  --hover: #ebebe7;
+  --selected: #e4ebf3;
+  --line: #d6d6d2;
+  --edge: #a8a8a3;
+  --line-strong: #6b6b66;
+  --dark: #222222;
+  --focus-ring: #1d4f7c;
+  /* 藍: the one colour (SPEC_REDESIGN 3.3) — selection, the main action, emphasised links. */
+  --accent: #1d4f7c;
+  --accent-weak: #e4ebf3;
+  --highlight: #1d4f7c;
   --danger: #222222;
-  --mark: #e5e5e5;
+  --mark: #dbe6f2;
   --read: 18px;
   /* Rev.2.2 03.2 */
   --zone-background: #f0f0f0;
   --zone-border: #d6d6d6;
   --zone-border-active: #a3a3a3;
   --zone-title: #222222;
-  --zone-description: #737373;
+  --zone-description: #555555;
   --launch-action-background: #333333;
   --launch-action-foreground: #ffffff;
   color-scheme: light;
@@ -45,8 +46,8 @@ body {
   background: var(--bg);
   color: var(--fg);
   font-family: 'Hiragino Sans', 'Yu Gothic UI', 'Noto Sans JP', system-ui, sans-serif;
-  font-size: 15px;
-  line-height: 1.6;
+  font-size: 16px;
+  line-height: 1.65;
   -webkit-text-size-adjust: 100%;
 }
 h1 {
@@ -75,7 +76,7 @@ mark {
   color: var(--muted);
 }
 .small {
-  font-size: 0.82rem;
+  font-size: 0.875rem;
 }
 .visually-hidden {
   position: absolute !important;
@@ -108,7 +109,7 @@ button,
   border-radius: 3px;
   background: var(--surface);
   cursor: pointer;
-  font-size: 0.88rem;
+  font-size: 0.9375rem;
   line-height: 1.4;
 }
 button:hover:not(:disabled),
@@ -185,7 +186,7 @@ textarea {
   margin: 0.6rem 0;
 }
 .field-label {
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   color: var(--muted);
 }
 .check {
@@ -270,7 +271,7 @@ details > summary {
 .snippet {
   display: block;
   color: var(--muted);
-  font-size: 0.82rem;
+  font-size: 0.875rem;
 }
 
 /* notices */
@@ -293,7 +294,7 @@ details > summary {
   color: var(--bg);
   padding: 0.55rem 0.8rem;
   border-radius: 3px;
-  font-size: 0.88rem;
+  font-size: 0.9375rem;
 }
 .notice .link {
   color: var(--bg);
@@ -313,7 +314,7 @@ details > summary {
   display: flex;
   gap: 0.6rem;
   align-items: center;
-  font-size: 0.88rem;
+  font-size: 0.9375rem;
 }
 .fatal {
   padding: 2rem;
@@ -410,7 +411,7 @@ details > summary {
 }
 .history {
   padding-left: 1.2rem;
-  font-size: 0.88rem;
+  font-size: 0.9375rem;
 }
 .history li {
   margin: 0.25rem 0;
@@ -676,9 +677,6 @@ details > summary {
     border-left: none;
     padding-left: 0;
   }
-  .synapse {
-    grid-template-columns: 1fr 260px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -751,7 +749,7 @@ details > summary {
 }
 .node.selected {
   background: var(--selected);
-  border-color: var(--edge);
+  border-color: var(--accent);
 }
 /* 10.1: while one thought is open, the others stay but step back. */
 .ocean.focusing .node:not(.selected) {
@@ -778,7 +776,7 @@ details > summary {
   }
 }
 .node-date {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--muted);
   display: flex;
   gap: 6px;
@@ -788,7 +786,7 @@ details > summary {
 .node-mark {
   border: 1px solid var(--line);
   padding: 0 4px;
-  font-size: 11px;
+  font-size: 14px;
 }
 .node-heading {
   font-weight: 600;
@@ -814,7 +812,7 @@ details > summary {
 }
 .node-file {
   display: block;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--sub);
   border-bottom: 1px solid var(--line);
   margin: 4px 0;
@@ -840,7 +838,7 @@ details > summary {
 }
 .node-step {
   margin-top: 4px;
-  font-size: 13px;
+  font-size: 14px;
   border-top: 1px solid currentColor;
   padding-top: 4px;
 }
@@ -884,7 +882,7 @@ details > summary {
 }
 .zone-role {
   margin-top: 6px;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--zone-description);
 }
 .go-button {
@@ -927,7 +925,7 @@ details > summary {
   padding: 6px 12px;
   background: var(--surface);
   border: 1px solid var(--line);
-  font-size: 13px;
+  font-size: 14px;
 }
 .ocean.connecting .node {
   cursor: crosshair;
@@ -978,7 +976,7 @@ details > summary {
   right: 0;
   white-space: nowrap;
   padding: 3px 8px;
-  font-size: 12px;
+  font-size: 14px;
   background: var(--dark);
   color: #ffffff;
   pointer-events: none;
@@ -1030,7 +1028,7 @@ details > summary {
   min-width: 4.2em;
   justify-content: center;
   font-variant-numeric: tabular-nums;
-  font-size: 13px;
+  font-size: 14px;
 }
 .ocean .icon-button {
   background: var(--surface);
@@ -1076,10 +1074,10 @@ details > summary {
 .menu .help {
   border-top: 1px solid var(--line);
   padding: 6px 12px;
-  font-size: 12px;
+  font-size: 14px;
 }
 .menu .help summary {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: normal;
 }
 .menu .help dl {
@@ -1131,11 +1129,11 @@ details > summary {
   gap: 8px;
 }
 .focus-date {
-  font-size: 13px;
+  font-size: 14px;
   color: var(--muted);
 }
 .focus-status {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--muted);
   flex: 1;
 }
@@ -1235,7 +1233,7 @@ details > summary {
 }
 .rate button {
   padding: 1px 6px;
-  font-size: 12px;
+  font-size: 14px;
 }
 .rate button.on {
   background: var(--selected);
@@ -1257,7 +1255,7 @@ details > summary {
   border: none;
   border-radius: 0;
   background: none;
-  font-size: 12px;
+  font-size: 14px;
   justify-content: flex-start;
 }
 .export-preview li button.active {
@@ -1268,7 +1266,7 @@ details > summary {
   padding: 8px;
   max-height: 320px;
   overflow: auto;
-  font-size: 12px;
+  font-size: 14px;
   white-space: pre-wrap;
 }
 .plain-fieldset {
@@ -1326,7 +1324,7 @@ details > summary {
 }
 .encounter-reason {
   margin: 0;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--muted);
 }
 .encounter-text {
@@ -1346,7 +1344,7 @@ details > summary {
 .encounter-actions {
   display: flex;
   gap: 12px;
-  font-size: 12px;
+  font-size: 14px;
 }
 @media (prefers-reduced-motion: reduce) {
   .encounter {
@@ -1432,7 +1430,7 @@ details > summary {
 }
 .result-snippet {
   color: var(--sub);
-  font-size: 13px;
+  font-size: 14px;
 }
 .semantic {
   border-top: 1px solid var(--line);
@@ -1447,7 +1445,7 @@ details > summary {
   }
 }
 .ocean-logo .demo-badge {
-  font-size: 12px;
+  font-size: 14px;
   font-weight: normal;
   border: 1px solid var(--fg);
   border-radius: 2px;
@@ -1491,13 +1489,13 @@ details > summary {
 }
 .bench-label {
   width: 100%;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--muted);
 }
 .bench-hint {
   width: 100%;
   margin: 0;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--sub);
 }
 .ingredients {
@@ -1526,7 +1524,7 @@ details > summary {
 }
 .ingredient-roles {
   width: 104px;
-  font-size: 13px;
+  font-size: 14px;
   border: none;
   border-bottom: 1px solid var(--line);
   padding: 1px 2px;
@@ -1585,7 +1583,7 @@ details > summary {
 .proposal-meta,
 .proposal-uses {
   margin: 0;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--muted);
 }
 .proposal-core {
@@ -1632,18 +1630,18 @@ details > summary {
 }
 .node-preview {
   margin-top: 4px;
-  font-size: 13px;
+  font-size: 14px;
   border-left: 2px solid currentColor;
   padding-left: 6px;
 }
 .node-preview-label {
   display: block;
-  font-size: 11px;
+  font-size: 14px;
   opacity: 0.8;
 }
 .node-sources {
   margin-top: 4px;
-  font-size: 12px;
+  font-size: 14px;
   opacity: 0.8;
 }
 .node-actions {
@@ -1652,16 +1650,16 @@ details > summary {
   margin-top: 6px;
 }
 .node-actions button {
-  font-size: 12px;
+  font-size: 14px;
   padding: 2px 8px;
 }
 .ingredient .check {
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 14px;
 }
 .bench-mode {
   margin-left: auto;
-  font-size: 13px;
+  font-size: 14px;
 }
 
 /* SPEC_STUDIO 1-1: three ways of looking at the same notes, always named, never icons alone. */
@@ -1681,14 +1679,14 @@ details > summary {
   gap: 8px;
   justify-content: flex-start;
   padding: 8px 10px;
-  font-size: 13px;
+  font-size: 15px;
   background: var(--surface);
   border: 1px solid var(--line);
   min-height: 40px;
 }
 .view-tabs button.chosen {
-  background: var(--dark);
-  border-color: var(--dark);
+  background: var(--accent);
+  border-color: var(--accent);
   color: #ffffff;
 }
 .view-pane {
@@ -1723,7 +1721,7 @@ details > summary {
 /* SPEC_STUDIO 2-2: a sticky note — white, a thin grey edge, no shadow; selection is a dark line. */
 .node.sticky {
   background: #ffffff;
-  border: 1px solid #d6d6d6;
+  border: 1px solid var(--edge);
   padding: 6px 9px;
   display: flex;
   flex-direction: column;
@@ -1731,12 +1729,12 @@ details > summary {
 }
 .node.sticky:hover {
   background: #ffffff;
-  border-color: #a3a3a3;
+  border-color: var(--line-strong);
 }
 .node.sticky.selected {
   background: #ffffff;
-  border-color: #222222;
-  box-shadow: inset 0 0 0 1px #222222;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 .node.sticky .node-heading {
   margin: 0;
@@ -1761,7 +1759,7 @@ details > summary {
   align-items: center;
   gap: 4px;
   padding: 4px 8px;
-  font-size: 13px;
+  font-size: 14px;
 }
 .menu-row button {
   padding: 2px 8px;
@@ -1774,102 +1772,6 @@ details > summary {
 }
 .ocean-bottom .zoom {
   margin-left: 0;
-}
-
-/* SPEC_STUDIO 3: the synapse view. */
-.synapse .syn-stage {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  background: #ffffff;
-  border-top: 1px solid var(--line);
-}
-.syn-stage canvas {
-  display: block;
-  cursor: grab;
-  touch-action: none;
-}
-.syn-search {
-  position: relative;
-  margin-left: auto;
-}
-.syn-hits {
-  position: absolute;
-  right: 0;
-  top: 100%;
-  z-index: 5;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  padding: 6px 10px;
-  width: 280px;
-}
-.syn-empty {
-  position: absolute;
-  left: 24px;
-  top: 16px;
-  max-width: 420px;
-}
-.syn-legend {
-  position: absolute;
-  left: 12px;
-  bottom: 12px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  padding: 4px 10px;
-}
-.syn-list {
-  position: absolute;
-  left: 12px;
-  top: 12px;
-  max-width: 360px;
-  max-height: 50%;
-  overflow: auto;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  padding: 4px 10px;
-}
-.syn-panel {
-  position: absolute;
-  right: 16px;
-  top: 72px;
-  width: min(380px, calc(100% - 32px));
-  max-height: calc(100% - 96px);
-  overflow: auto;
-  z-index: 6;
-}
-.syn-panel .focus {
-  width: 100%;
-}
-.syn-card {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  padding: 10px 14px 14px;
-}
-.syn-card h3 {
-  margin: 4px 0;
-  font-size: 17px;
-}
-.syn-excerpt {
-  white-space: pre-wrap;
-  color: var(--sub);
-  font-size: 14px;
-}
-.syn-bar {
-  position: absolute;
-  left: 50%;
-  bottom: 16px;
-  transform: translateX(-50%);
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  padding: 6px 12px;
-  z-index: 6;
-}
-.synapse .link-hint {
-  top: 12px;
 }
 
 /* SPEC_STUDIO 4: the studio. */
@@ -1904,7 +1806,7 @@ details > summary {
   border-color: #a3a3a3;
 }
 .studio-meta {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--muted);
 }
 .studio-line {
@@ -1999,7 +1901,7 @@ details > summary {
   table-layout: fixed;
 }
 .cal-month th {
-  font-size: 12px;
+  font-size: 14px;
   font-weight: normal;
   color: var(--muted);
   padding: 4px;
@@ -2049,7 +1951,7 @@ details > summary {
 }
 .cal-count {
   margin-top: auto;
-  font-size: 11px;
+  font-size: 14px;
   color: var(--muted);
 }
 .cal-month.compact td {
@@ -2131,7 +2033,7 @@ details > summary {
   border-color: #a3a3a3;
 }
 .cal-time {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--muted);
 }
 .cal-ai {
@@ -2240,7 +2142,7 @@ details > summary {
   pointer-events: none;
 }
 
-/* The name and the capture button stay on top of the synapse, studio and calendar views. */
+/* The name and the capture button stay on top of the studio and calendar views. */
 .view-logo {
   position: fixed;
   z-index: 60;
@@ -2285,4 +2187,24 @@ details > summary {
 }
 .top-sheet .sheet.wide {
   width: min(820px, calc(100vw - 176px));
+}
+
+/* SPEC_REDESIGN 3.3: tools carry their names, so nothing has to be guessed from an icon. */
+.tool-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 12px;
+  font-size: 15px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  position: relative;
+}
+.tool-button:hover:not(:disabled) {
+  border-color: var(--line-strong);
+}
+.tool-button .sync-dot {
+  position: static;
+  margin-left: 2px;
 }

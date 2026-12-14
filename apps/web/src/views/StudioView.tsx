@@ -79,7 +79,7 @@ export function StudioView({ target, onOpen }: { target: StudioTarget; onOpen(t:
     <section className="view-pane studio" aria-label="構想スタジオ">
       <header className="view-head">
         <h2>構想スタジオ</h2>
-        <p className="muted small">記憶を材料に組み合わせ、形にする場所です。順番は自由で、AI を使わなくても進められます。</p>
+        <p className="muted">記憶を組み合わせて形にする</p>
       </header>
       <div className="studio-home">
         <section className="studio-section">
