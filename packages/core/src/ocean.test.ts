@@ -3,6 +3,7 @@ import {
   SpatialGrid,
   relatedAnchor,
   boundsOf,
+  clipLine,
   findFreeSpot,
   fitCamera,
   nodeSize,
@@ -183,5 +184,24 @@ describe('a note that changes size', () => {
     expect(moves.map((m) => m.id)).toEqual(['small']);
     expect(overlaps(rectBounds({ ...small, ...moves[0] }), rectBounds(big))).toBe(false);
     expect(untangle([big, far], [])).toEqual([]);
+  });
+});
+
+describe('clipLine', () => {
+  const view = { width: 100, height: 100 };
+  it('keeps what can be seen and drops what cannot', () => {
+    expect(clipLine({ x: 10, y: 10 }, { x: 90, y: 20 }, view)).toEqual([{ x: 10, y: 10 }, { x: 90, y: 20 }]);
+    expect(clipLine({ x: -1000, y: 50 }, { x: 1000, y: 50 }, view, 0, 0)).toEqual([{ x: 0, y: 50 }, { x: 100, y: 50 }]);
+    expect(clipLine({ x: 0, y: -50 }, { x: 100, y: -50 }, view)).toBeNull();
+    // Its bounds cross the view, the line itself passes a corner.
+    expect(clipLine({ x: -100, y: 50 }, { x: 50, y: 250 }, view)).toBeNull();
+    expect(clipLine({ x: 50, y: 50 }, { x: 50, y: 50 }, view, 7)).toEqual([{ x: 50, y: 50 }, { x: 50, y: 50 }]);
+  });
+
+  it('starts a dashed line on a whole period of the full line', () => {
+    const [from] = clipLine({ x: -1000, y: 50 }, { x: 1000, y: 50 }, view, 7)!;
+    expect((from.x + 1000) % 7).toBeCloseTo(0);
+    expect(from.x).toBeLessThanOrEqual(0);
+    expect(from.x).toBeGreaterThan(-12);
   });
 });

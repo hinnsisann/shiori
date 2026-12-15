@@ -1,4 +1,4 @@
-import { ZONE_HEAD, bookmarkColor, relationKind, toScreen } from '@shiori/core';
+import { ZONE_HEAD, bookmarkColor, clipLine, relationKind, toScreen } from '@shiori/core';
 import type { Camera, Point, RelationKind, Size } from '@shiori/core';
 import type { Item, World } from './useWorld';
 
@@ -91,8 +91,25 @@ function segment(state: DrawState, a: Item, b: Item): [Point, Point] {
   return [toScreen(cam, size, a.x, a.y), toScreen(cam, size, b.x, b.y)];
 }
 
-function inView(p: Point, q: Point, size: Size) {
-  return !(Math.max(p.x, q.x) < 0 || Math.min(p.x, q.x) > size.width || Math.max(p.y, q.y) < 0 || Math.min(p.y, q.y) > size.height);
+/**
+ * Draws the visible part of lines that share one style. Links reach far outside the window and
+ * every dash costs, so they are cut first. Measured at full screen: dashed lines are faster as one
+ * path, plain ones are faster one by one.
+ */
+function strokeLines(ctx: CanvasRenderingContext2D, lines: [Point, Point][], size: Size, dash: number[] = []) {
+  const period = dash.reduce((sum, d) => sum + d, 0);
+  ctx.setLineDash(dash);
+  ctx.beginPath();
+  for (const [p, q] of lines) {
+    const seen = clipLine(p, q, size, period);
+    if (!seen) continue;
+    if (!period) ctx.beginPath();
+    ctx.moveTo(seen[0].x, seen[0].y);
+    ctx.lineTo(seen[1].x, seen[1].y);
+    if (!period) ctx.stroke();
+  }
+  if (period) ctx.stroke();
+  ctx.setLineDash([]);
 }
 
 export function drawWorld(ctx: CanvasRenderingContext2D, state: DrawState) {
@@ -107,60 +124,60 @@ export function drawWorld(ctx: CanvasRenderingContext2D, state: DrawState) {
   // While something is chosen its links come forward in 藍 and the rest step back; the camera stays.
   // Links sit under everything else (LOD-04) and are tested by their own bounds, not only their ends.
   const thin = lod === 0 ? 0.7 : 1;
+  const links = new Map<RelationKind, [Point, Point][]>();
+  const chosen = new Map<RelationKind, [Point, Point][]>();
   for (const r of world.relations) {
     const a = item(r.sourceNoteId);
     const b = item(r.targetNoteId);
     if (!a || !b) continue;
-    const [p, q] = segment(state, a, b);
-    if (!inView(p, q, size)) continue;
-    const emphasised = near.has(a.id) || near.has(b.id);
-    const line = RELATION_LINE[relationKind(r.type)];
-    ctx.strokeStyle = emphasised ? ACCENT : LINE;
-    ctx.globalAlpha = emphasised || !near.size ? 1 : 0.35;
-    ctx.lineWidth = line.width * thin * (emphasised ? 1.3 : 1);
-    ctx.setLineDash(line.dash);
-    ctx.beginPath();
-    ctx.moveTo(p.x, p.y);
-    ctx.lineTo(q.x, q.y);
-    ctx.stroke();
+    const kind = relationKind(r.type);
+    const group = near.has(a.id) || near.has(b.id) ? chosen : links;
+    const line = segment(state, a, b);
+    const lines = group.get(kind);
+    if (lines) lines.push(line);
+    else group.set(kind, [line]);
+  }
+  for (const group of [links, chosen]) {
+    ctx.strokeStyle = group === chosen ? ACCENT : LINE;
+    ctx.globalAlpha = group === chosen || !near.size ? 1 : 0.35;
+    for (const [kind, lines] of group) {
+      const { width, dash } = RELATION_LINE[kind];
+      ctx.lineWidth = width * thin * (group === chosen ? 1.3 : 1);
+      strokeLines(ctx, lines, size, dash);
+    }
   }
   ctx.globalAlpha = 1;
-  ctx.setLineDash([]);
   ctx.lineWidth = 1;
 
   // Links drawn on old boards between cards stay where the user put them.
+  const boardLinks: [Point, Point][] = [];
+  const boardChosen: [Point, Point][] = [];
   for (const e of world.edges) {
     const a = world.items.get(`node:${e.sourceNodeId}`);
     const b = world.items.get(`node:${e.targetNodeId}`);
     if (!a || !b) continue;
-    const [p, q] = segment(state, a, b);
-    if (!inView(p, q, size)) continue;
-    ctx.strokeStyle = near.has(a.id) || near.has(b.id) ? DARK : LINE;
-    ctx.beginPath();
-    ctx.moveTo(p.x, p.y);
-    ctx.lineTo(q.x, q.y);
-    ctx.stroke();
+    (near.has(a.id) || near.has(b.id) ? boardChosen : boardLinks).push(segment(state, a, b));
   }
+  ctx.strokeStyle = LINE;
+  strokeLines(ctx, boardLinks, size);
+  ctx.strokeStyle = DARK;
+  strokeLines(ctx, boardChosen, size);
 
   // AI candidates stay faint dotted until the person accepts them; around the chosen note they come forward.
-  ctx.setLineDash(CANDIDATE_DASH);
+  const offers: [Point, Point][] = [];
+  const offersChosen: [Point, Point][] = [];
   for (const c of world.candidates) {
     if (c.exploratory) continue;
     const a = item(c.sourceId);
     const b = item(c.targetId);
     if (!a || !b) continue;
-    const [p, q] = segment(state, a, b);
-    if (!inView(p, q, size)) continue;
-    const emphasised = near.has(a.id) || near.has(b.id);
-    ctx.strokeStyle = WEAK;
-    ctx.globalAlpha = emphasised ? 1 : 0.45;
-    ctx.beginPath();
-    ctx.moveTo(p.x, p.y);
-    ctx.lineTo(q.x, q.y);
-    ctx.stroke();
+    (near.has(a.id) || near.has(b.id) ? offersChosen : offers).push(segment(state, a, b));
   }
+  ctx.strokeStyle = WEAK;
+  ctx.globalAlpha = 0.45;
+  strokeLines(ctx, offers, size, CANDIDATE_DASH);
   ctx.globalAlpha = 1;
-  ctx.setLineDash([]);
+  strokeLines(ctx, offersChosen, size, CANDIDATE_DASH);
 
   if (state.connectFrom && state.pointer) {
     const p = toScreen(cam, size, state.connectFrom.x, state.connectFrom.y);
