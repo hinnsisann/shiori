@@ -650,6 +650,10 @@ details > summary {
   padding: 0 1rem 2rem;
 }
 .m-note .m-head {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--bg);
   padding-left: 0;
   justify-content: space-between;
 }
@@ -736,6 +740,11 @@ details > summary {
 .node:hover {
   background: var(--hover);
 }
+/* Notes may overlap after one has grown; the one being looked at comes to the front. */
+.node:hover,
+.node.selected {
+  z-index: 1;
+}
 .node.selected {
   background: var(--selected);
   border-color: var(--accent);
@@ -806,31 +815,6 @@ details > summary {
   border-bottom: 1px solid var(--line);
   margin: 4px 0;
 }
-.node-concept {
-  background: var(--dark);
-  color: #ffffff;
-}
-.node-concept:hover,
-.node-concept.selected {
-  background: #333333;
-}
-.node-concept .node-date {
-  color: #cccccc;
-}
-.node-concept.proposal {
-  background: var(--surface);
-  color: var(--fg);
-  border: 1px dashed var(--dark);
-}
-.node-concept.proposal .node-date {
-  color: var(--muted);
-}
-.node-step {
-  margin-top: 4px;
-  font-size: 14px;
-  border-top: 1px solid currentColor;
-  padding-top: 4px;
-}
 .node-workspace {
   font-size: 15px;
   font-weight: 600;
@@ -881,9 +865,6 @@ details > summary {
   font-weight: 600;
   letter-spacing: 0.08em;
   padding: 4px 18px;
-}
-.node-concept .go-button {
-  margin-top: 6px;
 }
 .focus .go-button {
   border-color: var(--launch-action-background);
@@ -1112,7 +1093,16 @@ details > summary {
   padding: 12px 16px 16px;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
 }
+/* Stays in reach however far the text below has been scrolled. */
 .focus-head {
+  position: sticky;
+  /* Sticks inside the padding of the box that scrolls, so it has to reach back over that. */
+  top: -12px;
+  z-index: 5;
+  margin: -12px -16px 0;
+  padding: 10px 16px 6px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1449,17 +1439,49 @@ details > summary {
 
 /* Rev.2.3 bench: a surface in its workshop. Sizes are world units, scaled with the camera. */
 .bench {
+  background: var(--surface);
+  border: 1px solid var(--zone-border);
+  font-size: 15px;
+  color: var(--fg);
+}
+/* In the space: what lies on the bench, read only, so only its buttons take the pointer. */
+.bench-card {
   position: absolute;
   box-sizing: border-box;
   padding: 24px 28px;
-  background: var(--surface);
-  border: 1px solid var(--zone-border);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
   overflow: hidden;
-  font-size: 15px;
-  color: var(--fg);
+  pointer-events: none;
+  contain: strict;
+}
+.bench-card button {
+  pointer-events: auto;
+}
+.bench-card .bench-head {
+  justify-content: space-between;
+}
+.bench-card-columns {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: 32px;
+}
+.bench-card h4 {
+  margin: 16px 0 8px;
+}
+.bench-card ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bench-card li {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  border-top: 1px solid var(--line);
+  padding: 6px 0;
+}
+.bench-card li strong + span {
+  margin-left: 1em;
 }
 .bench-head {
   display: flex;
@@ -1476,11 +1498,6 @@ details > summary {
   align-items: center;
   gap: 8px;
 }
-.bench-label {
-  width: 100%;
-  font-size: 14px;
-  color: var(--muted);
-}
 .bench-hint {
   width: 100%;
   margin: 0;
@@ -1489,27 +1506,27 @@ details > summary {
 }
 .ingredients {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  flex-direction: column;
+  gap: 6px;
   margin: 0;
   padding: 0;
   list-style: none;
+  width: 100%;
 }
 .ingredient {
   display: flex;
   align-items: center;
-  gap: 4px;
-  max-width: 300px;
-  border: 1px solid var(--line-strong);
-  padding: 2px 4px 2px 8px;
+  gap: 8px;
+  border: 1px solid var(--line);
+  padding: 4px 4px 4px 10px;
   background: var(--surface);
 }
 .ingredient-name {
-  font-size: 14px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 150px;
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  text-align: left;
+  overflow-wrap: anywhere;
 }
 .ingredient-roles {
   width: 104px;
@@ -1537,11 +1554,31 @@ details > summary {
 .bench-actions .primary {
   margin-left: auto;
 }
-.bench-results {
-  border-top: 1px solid var(--line);
-  padding-top: 8px;
-  min-height: 0;
-  flex: 1;
+.bench-columns {
+  display: grid;
+  grid-template-columns: minmax(300px, 2fr) minmax(0, 3fr);
+  gap: 32px;
+  align-items: start;
+}
+.bench-side {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.bench-row h3,
+.bench-results-head h3 {
+  margin: 0;
+  font-size: 17px;
+}
+.bench-row h3 {
+  width: 100%;
+}
+.bench-results-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 12px;
 }
 .run-status {
   display: flex;
@@ -1551,7 +1588,7 @@ details > summary {
 }
 .proposals {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
   gap: 12px;
 }
 .proposal {
@@ -1569,30 +1606,36 @@ details > summary {
   margin: 0;
   font-size: 16px;
 }
-.proposal-meta,
-.proposal-uses {
+.proposal-meta {
   margin: 0;
   font-size: 14px;
   color: var(--muted);
 }
 .proposal-core {
   margin: 0;
-  font-size: 14px;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
-.proposal button {
-  align-self: flex-start;
+.proposal .row {
   margin-top: auto;
+}
+.proposal-title {
+  width: 100%;
+  font-size: 17px;
+  font-weight: 600;
+}
+.proposal-text {
+  field-sizing: content;
+  min-height: 5em;
 }
 /* Panels opened from the bench lie over the screen at the right edge, like the other panels. */
 .craft-panel {
   position: fixed;
   right: 12px;
   top: 56px;
-  z-index: 40;
+  /* above the studio (.view-pane) it is opened from */
+  z-index: 70;
+  outline: none;
 }
 .craft-panel.wide {
   width: min(640px, calc(100vw - 24px));
@@ -1616,31 +1659,6 @@ details > summary {
 }
 .attributes li {
   margin: 2px 0;
-}
-.node-preview {
-  margin-top: 4px;
-  font-size: 14px;
-  border-left: 2px solid currentColor;
-  padding-left: 6px;
-}
-.node-preview-label {
-  display: block;
-  font-size: 14px;
-  opacity: 0.8;
-}
-.node-sources {
-  margin-top: 4px;
-  font-size: 14px;
-  opacity: 0.8;
-}
-.node-actions {
-  display: flex;
-  gap: 6px;
-  margin-top: 6px;
-}
-.node-actions button {
-  font-size: 14px;
-  padding: 2px 8px;
 }
 .ingredient .check {
   white-space: nowrap;
@@ -1727,21 +1745,102 @@ details > summary {
 }
 .node.sticky .node-heading {
   margin: 0;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
   overflow-wrap: anywhere;
 }
 .node.sticky .node-text {
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  font-size: 14px;
+  font-size: 0.95em;
   color: var(--sub);
 }
 .node.sticky .node-date {
   margin-top: auto;
+}
+/* The person's choice for one note, on its sticky and where it is read and written. */
+.node.sticky.text-large {
+  font-size: 20px;
+}
+.node.sticky.text-xlarge {
+  font-size: 28px;
+}
+.focus-body.text-large,
+.m-note-body.text-large .body-text {
+  font-size: 24px;
+}
+.focus-body.text-xlarge,
+.m-note-body.text-xlarge .body-text {
+  font-size: 32px;
+  line-height: 1.6;
+}
+.text-bold .node-text,
+.text-bold .node-heading,
+.focus-body.text-bold,
+.m-note-body.text-bold .body-text {
+  font-weight: 700;
+}
+.sticky-probe {
+  position: fixed;
+  left: 0;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
+  contain: layout style;
+}
+/* 栞: the only colours besides 藍, so that a marked note is found at a glance. Kept in step with BOOKMARK_COLORS. */
+.node.sticky[data-mark] {
+  --mark-color: #1d4f7c;
+  overflow: visible;
+  border-color: var(--mark-color);
+  background: color-mix(in srgb, var(--mark-color) 12%, #ffffff);
+  box-shadow: 0 0 0 3px var(--mark-color);
+}
+.node.sticky[data-mark='shu'] {
+  --mark-color: #c8412b;
+}
+.node.sticky[data-mark='yamabuki'] {
+  --mark-color: #d99a00;
+}
+.node.sticky[data-mark='wakakusa'] {
+  --mark-color: #4f8a2f;
+}
+.node.sticky[data-mark='fuji'] {
+  --mark-color: #7d5ba6;
+}
+.node.sticky[data-mark]::after {
+  content: '';
+  position: absolute;
+  /* Outside the note, so it never lies on the words. */
+  top: -34px;
+  right: 14px;
+  width: 24px;
+  height: 40px;
+  background: var(--mark-color);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%);
+}
+.node.sticky[data-mark].selected {
+  box-shadow: 0 0 0 3px var(--mark-color), 0 0 0 6px var(--accent-weak), 0 0 0 7px var(--accent);
+}
+/* An open note dims the others; a marked one stays a landmark. */
+.ocean.focusing .node.sticky[data-mark]:not(.selected) {
+  opacity: 0.75;
+}
+.mark-menu {
+  min-width: 0;
+}
+.mark-color {
+  white-space: nowrap;
+}
+.mark-color i {
+  width: 12px;
+  height: 18px;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%);
+}
+.menu-row button.chosen,
+.mark-color.chosen {
+  border-color: var(--fg);
+  box-shadow: inset 0 0 0 1px var(--fg);
+}
+.mark-list li {
+  border-left: 6px solid;
+  margin: 6px 0;
 }
 .menu-row {
   display: flex;
@@ -1818,19 +1917,27 @@ details > summary {
 .studio-main {
   padding: 8px 24px 40px;
 }
+/* These scroll with the view around them, which is then what the header sticks to. */
 .studio-main .focus {
   width: min(760px, 100%);
   max-height: none;
+  overflow: visible;
   box-shadow: none;
 }
-.studio-main.wide {
-  overflow-x: auto;
+.studio-main .focus-head {
+  top: 0;
 }
 .bench.bench-inline {
-  position: static;
-  width: 920px;
-  min-height: 600px;
-  overflow: visible;
+  max-width: 1280px;
+  padding: 20px 24px 28px;
+}
+.bench-inline .bench-head {
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.bench-inline .bench-head h2 {
+  margin: 0;
+  font-size: 20px;
 }
 .ocean-corner {
   display: flex;
@@ -1880,9 +1987,14 @@ details > summary {
 .cal-side .focus {
   width: 100%;
   max-height: none;
+  overflow: visible;
   box-shadow: none;
   border: none;
   padding: 0;
+}
+.cal-side .focus-head {
+  /* The way back to the list stands right above it. */
+  margin-top: 6px;
 }
 .cal-month {
   width: 100%;
@@ -2241,6 +2353,12 @@ details > summary {
 .m-world .view-pane {
   padding-left: 0;
 }
+/* No rail on the phone, so a sheet takes the width. */
+.m-world .top-sheet .sheet {
+  left: 50%;
+  width: calc(100% - 16px);
+  max-height: calc(100% - 72px);
+}
 /* PC-only chrome stays off the phone: the bar below does the rail's work. */
 .ocean.compact .ocean-logo,
 .ocean.compact .connect-icon,
@@ -2332,21 +2450,19 @@ details > summary {
   .studio-back {
     margin: 10px 14px 0;
   }
-  /* The bench fills the width and its rows wrap; nothing scrolls sideways. */
   .bench.bench-inline {
-    width: 100%;
-    min-height: 0;
     padding: 16px 14px;
   }
-  .bench-head {
-    flex-wrap: wrap;
+  /* What came out is written first on a phone; the materials follow. */
+  .bench-columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+  .bench-results {
+    order: -1;
   }
   .ingredient {
-    max-width: 100%;
     flex-wrap: wrap;
-  }
-  .ingredient-name {
-    max-width: 100%;
   }
 }
 /* On the phone a notice sits above the bottom bar and spans the width. */

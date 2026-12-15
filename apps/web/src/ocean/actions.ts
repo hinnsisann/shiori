@@ -3,14 +3,12 @@ import type { UndoEntry } from './undo';
 
 /** SPEC_STUDIO 1: three ways of looking at the same notes. */
 export type View = 'space' | 'studio' | 'calendar';
-export type StickySize = 'small' | 'normal' | 'large';
-export const STICKY_SCALE: Record<StickySize, number> = { small: 0.75, normal: 1, large: 1.6 };
 import type { World } from './useWorld';
 
 /** What the panels may ask the world to do; every move here is one the user chose. */
 export interface OceanActions {
   world: World;
-  /** Moves the camera to an item and marks it briefly (search, links, recall). */
+  /** Moves the camera to an item and marks it briefly (search, links, recall); a concept opens in the studio. */
   jumpTo(itemId: string, options?: { focus?: boolean }): void;
   focus(itemId: string | null): void;
   connect(sourceNoteId: string, targetNoteId: string, reason?: string): Promise<void>;
@@ -24,8 +22,6 @@ export interface OceanActions {
   startCraft(noteIds: string[]): Promise<string | void>;
   /** SPEC_STUDIO 3-5 / 5: puts notes or a link on the current bench and shows it in the studio. */
   sendToStudio(materials: { noteIds?: string[]; relationId?: string }): Promise<void>;
-  /** SPEC_STUDIO 2-2: the person's choice of a note's size in the space; the default stays readable. */
-  setStickySize(noteId: string, size: StickySize): Promise<void>;
   /** SPEC_CALENDAR 5: opens the calendar on the day a note was written, with that note open. */
   showInCalendar(noteId: string): void;
   /** Writes each text as a new note below this one, linked from it as a development (問いを広げる). */
@@ -38,7 +34,7 @@ export interface OceanActions {
   addToWorkspace(workspaceId: string, noteIds: string[]): Promise<number>;
   /** Opens the place to write inside a workshop (07.1). */
   writeIn(workspaceId: string): void;
-  /** Rev.2.3: shows the bench of a workshop (placing it once) and puts these notes on it as materials. */
+  /** Rev.2.3: puts these notes on the bench of a workshop as materials and opens it in the studio. */
   openBench(workspaceId: string, noteIds?: string[], show?: boolean): Promise<void>;
   /** Takes a concept back to a workshop to think it over (11). */
   rethink(conceptId: string): Promise<void>;

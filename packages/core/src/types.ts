@@ -21,8 +21,13 @@ export interface Versioned {
   lamport: number;
 }
 
+export type TextSize = 'normal' | 'large' | 'xlarge';
+
 export interface Note extends Versioned {
   body: string;
+  /** How the person chose to have this note's text shown; absent means normal. */
+  textSize?: TextSize;
+  textBold?: boolean;
   titleOverride: string | null;
   summaryOverride: string | null;
   categoryIds: string[];
@@ -245,7 +250,20 @@ export interface ConceptAiNotes {
   generatedAt: Iso;
 }
 
+/** Colours of a 栞, always shown with their names. The first is used when none was chosen. */
+export const BOOKMARK_COLORS = [
+  ['ai', '藍', '#1d4f7c'],
+  ['shu', '朱', '#c8412b'],
+  ['yamabuki', '山吹', '#d99a00'],
+  ['wakakusa', '若草', '#4f8a2f'],
+  ['fuji', '藤', '#7d5ba6'],
+] as const;
+export type BookmarkColor = (typeof BOOKMARK_COLORS)[number][0];
+export const bookmarkColor = (b: Pick<Bookmark, 'color'>) => BOOKMARK_COLORS.find(([key]) => key === b.color) ?? BOOKMARK_COLORS[0];
+
 export interface Bookmark extends Versioned {
+  /** Absent on bookmarks made before colours existed. */
+  color?: BookmarkColor;
   targetType: 'note' | 'workspace';
   targetId: string;
   revisitAt: Iso | null;

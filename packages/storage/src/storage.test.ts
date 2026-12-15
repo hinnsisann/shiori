@@ -345,3 +345,18 @@ describe('workspace deletion (T16)', () => {
     expect((await repo.db.relations.get(link.id))!.status).toBe('active');
   });
 });
+
+describe('how a note looks', () => {
+  it('stores and syncs the text size and the colour of its 栞, leaving the words alone', async () => {
+    const a = await openRepo();
+    const b = await openRepo();
+    const note = await a.createNote({ body: '本文' });
+    await a.updateNote(note.id, { textSize: 'large', textBold: true });
+    await a.setBookmarkColor(note.id, 'shu');
+    await a.setBookmarkColor(note.id, 'fuji');
+    await pull(a, b);
+    expect(await b.db.notes.get(note.id)).toMatchObject({ body: '本文', textSize: 'large', textBold: true });
+    const marks = (await b.db.bookmarks.toArray()).filter((m) => m.targetId === note.id);
+    expect(marks.map((m) => m.color)).toEqual(['fuji']);
+  });
+});

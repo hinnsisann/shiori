@@ -1,4 +1,4 @@
-import { ZONE_HEAD, relationKind, toScreen } from '@shiori/core';
+import { ZONE_HEAD, bookmarkColor, relationKind, toScreen } from '@shiori/core';
 import type { Camera, Point, RelationKind, Size } from '@shiori/core';
 import type { Item, World } from './useWorld';
 
@@ -32,9 +32,8 @@ const ZONE_BORDER_ACTIVE = '#a8a8a3';
 const ZONE_DESCRIPTION = '#555555';
 const SURFACE = '#ffffff';
 
-export const isZone = (it: Item) => it.kind === 'harbor' || (it.kind === 'workspace' && it.variant === 'workshop');
-export const ZONE_ROLE = { workshop: '記憶を材料に、組み合わせて、可能性を探す場所', harbor: 'あなたの記憶から生まれた可能性。' };
-export const HARBOR_TITLE = '構想・創作準備';
+export const isZone = (it: Item) => it.kind === 'workspace' && it.variant === 'workshop';
+export const ZONE_ROLE = '記憶を材料に、組み合わせて、可能性を探す場所';
 
 /** Screen radius of a memory dot: isolated 3 px, up to 12 px by real connections (SYN-H03). */
 export function dotRadius(degree: number, lod: Lod): number {
@@ -99,7 +98,7 @@ function inView(p: Point, q: Point, size: Size) {
 export function drawWorld(ctx: CanvasRenderingContext2D, state: DrawState) {
   const { world, size, lod, cam } = state;
   ctx.clearRect(0, 0, size.width, size.height);
-  const item = (kind: 'memory' | 'concept', id: string) => world.items.get(`${kind}:${id}`);
+  const item = (id: string) => world.items.get(`memory:${id}`);
   const near = new Set<string>([...state.selected, ...(state.focusId ? [state.focusId] : [])]);
 
   drawZones(ctx, state);
@@ -109,8 +108,8 @@ export function drawWorld(ctx: CanvasRenderingContext2D, state: DrawState) {
   // Links sit under everything else (LOD-04) and are tested by their own bounds, not only their ends.
   const thin = lod === 0 ? 0.7 : 1;
   for (const r of world.relations) {
-    const a = item('memory', r.sourceNoteId);
-    const b = item('memory', r.targetNoteId);
+    const a = item(r.sourceNoteId);
+    const b = item(r.targetNoteId);
     if (!a || !b) continue;
     const [p, q] = segment(state, a, b);
     if (!inView(p, q, size)) continue;
@@ -144,12 +143,11 @@ export function drawWorld(ctx: CanvasRenderingContext2D, state: DrawState) {
   }
 
   // AI candidates stay faint dotted until the person accepts them; around the chosen note they come forward.
-  const anchorId = state.focusId ?? (state.selected.size === 1 ? [...state.selected][0] : null);
   ctx.setLineDash(CANDIDATE_DASH);
   for (const c of world.candidates) {
     if (c.exploratory) continue;
-    const a = item('memory', c.sourceId);
-    const b = item('memory', c.targetId);
+    const a = item(c.sourceId);
+    const b = item(c.targetId);
     if (!a || !b) continue;
     const [p, q] = segment(state, a, b);
     if (!inView(p, q, size)) continue;
@@ -163,26 +161,6 @@ export function drawWorld(ctx: CanvasRenderingContext2D, state: DrawState) {
   }
   ctx.globalAlpha = 1;
   ctx.setLineDash([]);
-
-  // Concept → source notes, shown when the concept is the one being looked at.
-  if (anchorId?.startsWith('concept:')) {
-    const concept = world.concepts.get(anchorId.slice('concept:'.length));
-    const c = world.items.get(anchorId);
-    if (concept && c) {
-      ctx.strokeStyle = LINE;
-      ctx.setLineDash([2, 3]);
-      for (const id of concept.sourceNoteIds) {
-        const n = item('memory', id);
-        if (!n) continue;
-        const [p, q] = segment(state, c, n);
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(q.x, q.y);
-        ctx.stroke();
-      }
-      ctx.setLineDash([]);
-    }
-  }
 
   if (state.connectFrom && state.pointer) {
     const p = toScreen(cam, size, state.connectFrom.x, state.connectFrom.y);
@@ -243,7 +221,7 @@ function drawZones(ctx: CanvasRenderingContext2D, state: DrawState) {
     ctx.fill();
     ctx.stroke();
     if (lod === 2) continue;
-    const title = it.kind === 'harbor' ? HARBOR_TITLE : state.labelFor(it);
+    const title = state.labelFor(it);
     ctx.textBaseline = 'top';
     ctx.fillStyle = INK;
     const px = Math.max(14, Math.min(24, 24 * cam.z * 2));
@@ -255,16 +233,34 @@ function drawZones(ctx: CanvasRenderingContext2D, state: DrawState) {
     if (lod === 1 && fits) {
       ctx.font = `14px ${FONT}`;
       ctx.fillStyle = ZONE_DESCRIPTION;
-      ctx.fillText(it.kind === 'harbor' ? ZONE_ROLE.harbor : ZONE_ROLE.workshop, a.x + inset, a.y + inset + px + 6);
+      ctx.fillText(ZONE_ROLE, a.x + inset, a.y + inset + px + 6);
     }
   }
   ctx.textBaseline = 'middle';
+}
+
+/** A 栞 hanging from its note: large enough to find from far away, and told by its shape too. */
+function drawMark(ctx: CanvasRenderingContext2D, p: Point, r: number, color: string) {
+  const w = 14;
+  const h = 24;
+  const x = p.x - w / 2;
+  const y = p.y - r - h - 2;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x + w, y);
+  ctx.lineTo(x + w, y + h);
+  ctx.lineTo(x + w / 2, y + h - 6);
+  ctx.lineTo(x, y + h);
+  ctx.closePath();
+  ctx.fill();
 }
 
 /** Far view: real notes as marks whose shape says what they are (P07: not colour alone). */
 function drawFar(ctx: CanvasRenderingContext2D, state: DrawState) {
   const { world, cam, size, lod } = state;
   const labels: { item: Item; p: Point; r: number; priority: number }[] = [];
+  const marks: { p: Point; r: number; color: string }[] = [];
   for (const it of state.visible) {
     if (isZone(it) || it.kind === 'bench') continue;
     const p = toScreen(cam, size, it.x, it.y);
@@ -276,17 +272,12 @@ function drawFar(ctx: CanvasRenderingContext2D, state: DrawState) {
     const degree = it.kind === 'memory' ? (world.degree.get(it.targetId) ?? 0) : focal ? 6 : 4;
     const r = dotRadius(degree, lod);
     const selected = state.selected.has(it.id) || state.focusId === it.id;
-    ctx.fillStyle = selected ? ACCENT : it.kind === 'concept' ? INK : DARK;
+    const bookmark = it.kind === 'memory' ? world.bookmarks.get(it.targetId) : undefined;
+    if (bookmark) marks.push({ p, r, color: bookmarkColor(bookmark)[2] });
+    ctx.fillStyle = selected ? ACCENT : DARK;
     ctx.strokeStyle = DARK;
     ctx.beginPath();
-    if (it.kind === 'concept') {
-      ctx.moveTo(p.x, p.y - r - 1);
-      ctx.lineTo(p.x + r + 1, p.y);
-      ctx.lineTo(p.x, p.y + r + 1);
-      ctx.lineTo(p.x - r - 1, p.y);
-      ctx.closePath();
-      ctx.fill();
-    } else if (it.variant === 'image') {
+    if (it.variant === 'image') {
       ctx.fillRect(p.x - r, p.y - r, r * 2, r * 2);
     } else if (it.variant === 'audio' || it.variant === 'file') {
       ctx.lineWidth = 1.5;
@@ -303,18 +294,20 @@ function drawFar(ctx: CanvasRenderingContext2D, state: DrawState) {
       ctx.arc(p.x, p.y, r + 4, 0, Math.PI * 2);
       ctx.stroke();
     }
-    const bookmarked = it.kind === 'memory' && world.bookmarks.has(it.targetId);
-    const priority = selected ? 5 : bookmarked ? 4 : state.recall.has(it.id) ? 4 : it.kind === 'concept' || focal ? 3 : Math.min(2.9, degree / 4);
+    const priority = selected ? 5 : bookmark ? 4 : state.recall.has(it.id) ? 4 : focal ? 3 : Math.min(2.9, degree / 4);
     // Far away only a few names are shown; nearer, every name that fits.
     if (lod === 1 || priority >= 3 || degree >= 4) labels.push({ item: it, p, r, priority });
   }
+
+  // Last, so a crowd of dots never hides one.
+  for (const m of marks) drawMark(ctx, m.p, m.r, m.color);
 
   labels.sort((a, b) => b.priority - a.priority);
   const taken: { x0: number; y0: number; x1: number; y1: number }[] = [];
   ctx.font = `14px ${FONT}`;
   ctx.textBaseline = 'middle';
   let count = 0;
-  const max = lod === 0 ? 14 : 400;
+  const max = lod === 0 ? 14 + marks.length : 400;
   for (const l of labels) {
     if (count >= max) break;
     let text = state.labelFor(l.item);

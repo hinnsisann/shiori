@@ -1,11 +1,9 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { Anchor, CalendarDays, Ellipsis, Group, Lightbulb, Smartphone, Maximize, Minus, PencilRuler, Plus, Search, Settings, Trash2, Waypoints, X } from 'lucide-react';
+import { Bookmark, CalendarDays, Ellipsis, Group, Lightbulb, Smartphone, Maximize, Minus, PencilRuler, Plus, Search, Settings, Trash2, Waypoints, X } from 'lucide-react';
 import {
-  HARBOR_PLACEMENT,
   addIngredient,
   noteDay,
-  conceptNodeSize,
   placeBench,
   uuid,
   MAX_ZOOM,
@@ -13,12 +11,11 @@ import {
   WORKSHOP_SIZE,
   ZONE_HEAD,
   ZONE_PAD,
+  bookmarkColor,
   boundsOf,
-  conceptReadiness,
   growZone,
   inZone,
   newWorkshopSpot,
-  placeInHarbor,
   spotInZone,
   workshopLayout,
   workspaceAnchor,
@@ -27,7 +24,6 @@ import {
   formatDate,
   fitCamera,
   isCamera,
-  nodeSize,
   noteSummary,
   noteTitle,
   noteVariant,
@@ -37,6 +33,7 @@ import {
   SpatialGrid,
   toScreen,
   toWorld,
+  untangle,
   viewBounds,
   wheelPixels,
   wheelZoomFactor,
@@ -54,35 +51,38 @@ import { recoverRuns, startDiscovery } from '../ai/creative';
 import { useSyncView } from '../app/syncManager';
 import { PC_STEPS, Tutorial } from '../app/Tutorial';
 import { OceanContext } from './actions';
-import type { OceanActions, StickySize, View } from './actions';
-import { STICKY_SCALE } from './actions';
+import type { OceanActions, View } from './actions';
+import { BenchCard } from './BenchCard';
+import { BookmarksPanel } from './Bookmarks';
 import { Minimap } from './Minimap';
 import { CameraStore } from './cameraStore';
 import { Composer } from './Composer';
-import { HARBOR_TITLE, ZONE_ROLE, drawWorld, hitFar, initialLod, isZone, nextLod } from './draw';
+import { ZONE_ROLE, drawWorld, hitFar, initialLod, isZone, nextLod } from './draw';
 import type { Lod } from './draw';
-import { FocusConcept } from './FocusConcept';
 import { FocusNote } from './FocusNote';
 import { FocusWorkspace } from './FocusWorkspace';
-import { CardNode, ConceptNode, MemoryNode, WorkspaceLabel, ZoneHead } from './Nodes';
-import { CraftBench, craftOf } from './CraftBench';
+import { CardNode, MemoryNode, WorkspaceLabel, ZoneHead, stateClass } from './Nodes';
+import { craftOf } from './CraftBench';
+import { measureSticky } from './sticky';
 import type { StudioTarget } from '../views/StudioView';
 import type { CalendarTarget } from '../views/CalendarView';
-import { FocusCreative } from './FocusCreative';
-import type { NodeFlags } from './Nodes';
 import { GroupInput, GroupsPanel } from './Groups';
 import { CatalogPanel, ConnectSheet, SearchPanel, SettingsPanel, TrashSheet, ViewsPanel, WorkspacesPanel } from './Overlays';
 import type { Panel } from './Overlays';
 import { UndoStack } from './undo';
-import { useWorld } from './useWorld';
+import { NO_FILES, useWorld } from './useWorld';
 import type { Item, World } from './useWorld';
 
 // Loaded when first opened, so opening ShiOri reads less (SPEC_REDESIGN 3.5).
 const StudioView = lazy(() => import('../views/StudioView').then((m) => ({ default: m.StudioView })));
 const CalendarView = lazy(() => import('../views/CalendarView').then((m) => ({ default: m.CalendarView })));
 
-/** DOM nodes exist only for what is on screen plus this margin (WORLD-03). */
-const DOM_MARGIN_PX = 150;
+/**
+ * DOM nodes exist only for what is on screen plus a margin (WORLD-03). The set is chosen with the
+ * wide margin and kept until the view comes near its edge, so moving rarely has to change it.
+ */
+const DOM_MARGIN_PX = 320;
+const DOM_KEEP_PX = 40;
 const DRAG_PX = 4;
 const TOUCH_DRAG_PX = 8;
 /** A finger has to rest this long on a card before the card moves; a quick swipe over cards pans instead. */
@@ -151,8 +151,6 @@ function dragSet(world: World, item: Item, selected: ReadonlySet<string>): Set<s
   for (const id of base) {
     const it = world.items.get(id);
     if (it?.kind === 'workspace') for (const other of world.items.values()) if ((other.kind === 'card' || other.kind === 'bench') && other.workspaceId === it.targetId) ids.add(other.id);
-    // The harbor carries the concepts lying in it.
-    if (it?.kind === 'harbor') for (const other of world.items.values()) if (other.kind === 'concept' && inZone(it, other)) ids.add(other.id);
   }
   return ids;
 }
@@ -193,8 +191,9 @@ const HELP: [string, string][] = [
   ['ホイール', '移動　Ctrl+ホイール／ピンチで拡大縮小'],
   ['クリック', '開く　Shift+クリックで複数選択、Shift+ドラッグで範囲選択'],
   ['＋／N', '新しい記憶（置き場所は ShiOri が決めます）　何もない所のダブルクリックならその場所に'],
+  ['記憶の外をダブルクリック', '開いている記憶を閉じる（Esc でも）'],
   ['Ctrl+K', '探す'],
-  ['W／L', '作業場へ／構想・創作準備へ（右上のアイコンでも）'],
+  ['W', '作業場へ（右上のボタンでも）'],
   ['記憶を作業場へドラッグ', '作業場に参照を置く（記憶は元の場所のまま）'],
   ['Home', '最後に記録した辺りへ　0 で全体　Esc で前の視点'],
   ['＋／−／矢印', '拡大・縮小・移動'],
@@ -241,8 +240,6 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
   const [linkFrom, setLinkFrom] = useState<Item | null>(null);
   const [band, setBand] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const [cameraReady, setCameraReady] = useState(false);
-  // GO pressed on a concept in the harbor: its panel opens at the start step (Rev.2.2 09.4).
-  const [goFor, setGoFor] = useState<string | null>(null);
   const [grouping, setGrouping] = useState(false);
 
   const settingsRef = useRef(settings);
@@ -274,6 +271,7 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
   const space = useRef(false);
   const lodRef = useRef<Lod>(2);
   const domKey = useRef('');
+  const domArea = useRef<{ grid: World['grid']; bounds: ReturnType<typeof viewBounds> } | null>(null);
 
   live.current = { world, lod, selected, focusId, encounters, highlight, linkFrom };
   const encountered = new Set(encounters.map((e) => e.noteId));
@@ -285,9 +283,7 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
         const n = w.notes.get(it.targetId);
         return n ? noteTitle(n, w.attachments.get(it.targetId)) : '';
       }
-      if (it.kind === 'concept') return w.concepts.get(it.targetId)?.name ?? '';
       if (it.kind === 'workspace') return w.workspaces.get(it.targetId)?.name ?? '';
-      if (it.kind === 'harbor') return HARBOR_TITLE;
       const card = w.cards.get(it.targetId);
       const n = card?.refId ? w.notes.get(card.refId) : undefined;
       return n ? noteTitle(n, w.attachments.get(n.id)) : (card?.text ?? '');
@@ -370,21 +366,29 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
       setLod(next);
     }
     const w = live.current.world;
-    let ids: string[] = [];
-    if (next === 2) {
-      try {
-        ids = w.grid
-          .query(viewBounds(cam, size, DOM_MARGIN_PX))
-          .map((it) => it.id)
-          .sort();
-      } catch {
-        ids = [];
+    const area = domArea.current;
+    const need = viewBounds(cam, size, DOM_KEEP_PX);
+    const covered = next === 2 && area?.grid === w.grid && area.bounds.minX <= need.minX && area.bounds.minY <= need.minY && area.bounds.maxX >= need.maxX && area.bounds.maxY >= need.maxY;
+    if (!covered) {
+      let ids: string[] = [];
+      domArea.current = null;
+      if (next === 2) {
+        try {
+          const bounds = viewBounds(cam, size, DOM_MARGIN_PX);
+          ids = w.grid
+            .query(bounds)
+            .map((it) => it.id)
+            .sort();
+          domArea.current = { grid: w.grid, bounds };
+        } catch {
+          ids = [];
+        }
       }
-    }
-    const key = ids.join('|');
-    if (key !== domKey.current) {
-      domKey.current = key;
-      setDomIds(ids);
+      const key = ids.join('|');
+      if (key !== domKey.current) {
+        domKey.current = key;
+        setDomIds(ids);
+      }
     }
     // 11.7 "came into view": the original of an offer is at least half on screen.
     for (const e of live.current.encounters) {
@@ -508,7 +512,7 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
   // 08.5: the last thought the user opened, to come back to it later.
   useEffect(() => {
     const it = focusId ? world.items.get(focusId) : undefined;
-    if (it && (it.kind === 'memory' || it.kind === 'concept')) void repo.setMeta('lastFocus', focusId);
+    if (it?.kind === 'memory') void repo.setMeta('lastFocus', focusId);
   }, [focusId, world.items, repo]);
 
   useEffect(() => {
@@ -520,7 +524,7 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
   // ---- actions ---------------------------------------------------------------
 
   const place = useCallback(
-    async (targetType: PlacementTarget, targetId: string, variant: NodeVariant, size: { w: number; h: number }, anchor: Point, grid: SpatialGrid<Rect> = live.current.world.grid) => {
+    async (targetType: PlacementTarget, targetId: string, variant: NodeVariant, size: { w: number; h: number; fitFor?: string }, anchor: Point, grid: SpatialGrid<Rect> = live.current.world.grid) => {
       const id = `${targetType}:${targetId}`;
       const spot = findFreeSpot(grid, anchor, size, id);
       const placement: Placement = { id, targetType, targetId, variant, ...size, ...spot, userMoved: false, updatedAt: new Date().toISOString() };
@@ -529,6 +533,25 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
     },
     [repo],
   );
+
+  const openStudio = useCallback((target: StudioTarget) => {
+    setStudio(target);
+    setView('studio');
+  }, []);
+
+  /** Only on request: positions are the person's own, so overlaps left by a grown note stay until then. */
+  const clearOverlaps = async () => {
+    const w = live.current.world;
+    const items = [...w.items.values()];
+    const moves = untangle(items.filter((it) => it.kind === 'memory'), items.filter((it) => isZone(it)));
+    if (!moves.length) return notify('重なっている付箋はありません');
+    const before = moves.map((m) => w.placements.get(m.id)!);
+    const after = moves.map((m, i) => ({ ...before[i], x: m.x, y: m.y, updatedAt: new Date().toISOString() }));
+    const write = (list: Placement[]) => repo.db.placements.bulkPut(list).then(() => undefined);
+    await write(after);
+    undo.push({ label: '重なりをほどく', undo: () => write(before), redo: () => write(after) });
+    notify(`${moves.length}枚の付箋を近くの空いた所へ動かしました（Ctrl+Zで戻せます）`);
+  };
 
   const viewCenter = useCallback(() => ({ x: store.cam.cx, y: store.cam.cy }), [store]);
 
@@ -543,7 +566,7 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
       for (const body of bodies) {
         const note = await repo.createNote({ body });
         const variant = noteVariant(note, []);
-        const size = nodeSize(variant, body);
+        const size = measureSticky(note, NO_FILES);
         grid.insert(await place('memory', note.id, variant, size, { x: below.x, y: below.y + size.h / 2 + 24 }, grid));
         await repo.connect(sourceId, note.id, '', 'evolution');
       }
@@ -587,7 +610,9 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
       const pair = it.w * z + PANEL_GAP_PX + Math.min(PANEL_PX, width - 24);
       const shift = focus && pair <= width - 24 ? (pair / 2 - (it.w * z) / 2) / z : 0;
       store.remember(live.current.focusId);
-      store.animateTo({ cx: it.x + shift, cy: it.y, z });
+      // A note taller than the screen is shown from its first line, not from its middle.
+      const room = (store.size.height - ZONE_MARGIN_PX.y * 2) / z;
+      store.animateTo({ cx: it.x + shift, cy: it.h > room ? it.y - it.h / 2 + room / 2 : it.y, z });
       if (options.highlight !== false) setHighlight(id);
       setSelected(new Set([id]));
       if (focus) setFocusId(id);
@@ -696,24 +721,18 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
   );
 
   /**
-   * Rev.2.3 02 / 04.1: puts the bench in the workshop (once; it then keeps its place) and the
-   * given notes on it as materials, then shows the workshop. Notes themselves never move.
+   * Rev.2.3 02 / 04.1: puts the given notes on the bench as materials and opens it in the studio.
+   * The bench also gets its place in the workshop once, where there is room for it.
    */
   const openBench = useCallback(
     async (workspaceId: string, noteIds: string[] = [], show = true) => {
       const w = live.current.world;
-      let zone = (await repo.db.placements.get(`workspace:${workspaceId}`)) ?? null;
-      if (!zone || zone.variant !== 'workshop') return;
-      if (!(await repo.db.placements.get(`bench:${workspaceId}`))) {
+      const zone = await repo.db.placements.get(`workspace:${workspaceId}`);
+      if (zone?.variant === 'workshop' && !(await repo.db.placements.get(`bench:${workspaceId}`))) {
         const anchor = workspaceAnchor(zone);
         const taken = [...w.cards.values()].filter((c) => c.workspaceId === workspaceId).map((c) => workspaceNodeRect(anchor, c));
         const placed = placeBench(zone, taken, new SpatialGrid<Rect>(w.items.values()), workspaceId, new Date().toISOString());
-        if (!placed) {
-          notify('作業場の周りが空いていないため、作業台を置けませんでした。作業場を空いた所へドラッグしてから開いてください。', 'error');
-          return;
-        }
-        await repo.db.placements.bulkPut(placed.zone === zone ? [placed.bench] : [placed.zone, placed.bench]);
-        zone = placed.zone;
+        if (placed) await repo.db.placements.bulkPut(placed.zone === zone ? [placed.bench] : [placed.zone, placed.bench]);
       }
       const ws = await repo.db.workspaces.get(workspaceId);
       if (ws && noteIds.length) {
@@ -726,14 +745,9 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
         }
         await repo.put('workspace', { ...ws, craft: { ...craft, ingredients } });
       }
-      // 02.1: the bench is worked at close range, so it is the bench that is framed.
-      const bench = await repo.db.placements.get(`bench:${workspaceId}`);
-      if (show && bench) {
-        setFocusId(null);
-        fitZone(bench);
-      }
+      if (show) openStudio({ kind: 'bench', workspaceId });
     },
-    [repo, notify, fitZone],
+    [repo, openStudio],
   );
 
   /**
@@ -764,7 +778,7 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
       setSelected(new Set([id]));
       if (noteIds.length) {
         await openBench(workspace.id, noteIds);
-        notify('作業場と作業台を用意し、選んだ記憶を材料にしました（記憶は元の場所のまま）。');
+        notify('作業場を用意し、選んだ記憶を作業台の材料にしました（記憶は元の場所のまま）。');
         return workspace.id;
       } else {
         // 07.3-4: started from a new thought — the place to write opens in the middle of the workshop.
@@ -808,25 +822,9 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
       } else {
         concept = await repo.createConcept({ name: '新しい構想', sourceNoteIds: noteIds, sourceWorkspaceId: workspaceId, status: 'growing' });
       }
-      // Rev.2.2 08.3: every concept, from the AI or from the user, goes to the launch harbor.
-      const w = live.current.world;
-      const size = conceptNodeSize(concept);
-      const harbor = w.placements.get(HARBOR_PLACEMENT);
-      let p: Placement;
-      if (harbor) {
-        const id = `concept:${concept.id}`;
-        const r = placeInHarbor(harbor, w.items.values(), new SpatialGrid<Rect>(w.items.values()), size, id);
-        if (r.harbor !== harbor) await repo.db.placements.put({ ...r.harbor, updatedAt: new Date().toISOString() });
-        p = { id, targetType: 'concept', targetId: concept.id, variant: 'concept', ...size, ...r.spot, userMoved: false, updatedAt: new Date().toISOString() };
-        await repo.db.placements.put(p);
-        if (r.outside) notify('構想・創作準備の場所の周りが空いていないため、そのすぐ外に置きました。', 'error');
-      } else p = await place('concept', concept.id, 'concept', size, viewCenter());
-      store.remember(live.current.focusId);
-      store.animateTo({ cx: p.x, cy: p.y, z: Math.max(store.cam.z, 1) });
-      setSelected(new Set([p.id]));
-      setFocusId(p.id);
+      openStudio({ kind: 'concept', id: concept.id });
     },
-    [repo, settings.ai, place, store, notify, viewCenter],
+    [repo, settings.ai, notify, openStudio],
   );
 
   const cancelLink = useCallback(() => {
@@ -864,21 +862,6 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
     else if (a !== b) notify('つなげられるのは記憶どうしです');
   };
 
-  /** Only the size changes; the centre, and so the place the person chose, stays. */
-  const setStickySize = useCallback(
-    async (noteId: string, size: StickySize) => {
-      const w = live.current.world;
-      const p = w.placements.get(`memory:${noteId}`);
-      const note = w.notes.get(noteId);
-      if (!p || !note) return;
-      const base = nodeSize(noteVariant(note, w.attachments.get(noteId) ?? []), note.body);
-      const next = { ...p, w: Math.round(base.w * STICKY_SCALE[size]), h: Math.round(base.h * STICKY_SCALE[size]), updatedAt: new Date().toISOString() };
-      await repo.db.placements.put(next);
-      undo.push({ label: '付箋の大きさ', undo: () => repo.db.placements.put(p).then(() => undefined), redo: () => repo.db.placements.put(next).then(() => undefined) });
-    },
-    [repo, undo],
-  );
-
   /** SPEC_STUDIO 3-5 / 4-3: materials go on the bench of the workshop in use, or of a new one; notes are never copied. */
   const sendToStudio = useCallback(
     async ({ noteIds = [], relationId }: { noteIds?: string[]; relationId?: string }) => {
@@ -896,19 +879,24 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
           await repo.put('workspace', { ...ws, craft: { ...craft, ingredients } });
         }
       }
-      setStudio({ kind: 'bench', workspaceId });
-      setView('studio');
+      openStudio({ kind: 'bench', workspaceId });
       // A new workshop already said so when it was made.
       if (!fresh) notify('構想スタジオの作業台に材料として加えました（元の記憶はそのまま）');
     },
-    [repo, notify, settings.lastWorkspaceId, thinkHere, openBench],
+    [repo, notify, settings.lastWorkspaceId, thinkHere, openBench, openStudio],
   );
 
   const actions: OceanActions = useMemo(
     () => ({
       world,
       // Going to a note always means seeing it where it lies, in the thought space.
-      jumpTo: (id, options) => (setView('space'), jumpTo(id, options)),
+      jumpTo: (id, options) => {
+        if (id.startsWith('concept:')) return openStudio({ kind: 'concept', id: id.slice('concept:'.length) });
+        // Coming from another view to look at a place: a note left open there would cover it.
+        if (viewRef.current !== 'space' && options?.focus === false) setFocusId(null);
+        setView('space');
+        jumpTo(id, options);
+      },
       focus: setFocusId,
       connect,
       disconnect,
@@ -937,7 +925,6 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
         setCalendar({ day: noteDay(note), noteId });
         setView('calendar');
       },
-      setStickySize: (noteId, size) => setStickySize(noteId, size).catch((e) => notify(describeStorageError(e), 'error')),
       addToWorkspace: (id, ids) => addToWorkspace(id, ids).catch((e) => (notify(describeStorageError(e), 'error'), 0)),
       writeIn: (workspaceId) => {
         const zone = live.current.world.items.get(`workspace:${workspaceId}`);
@@ -946,11 +933,11 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
         fitZone(zone);
         setComposer({ at: { x: zone.x, y: zone.y + ZONE_HEAD / 2 }, mode: 'explicit', workspaceId, autoFocus: true });
       },
-      rethink: (id) => rethink(id).catch((e) => notify(describeStorageError(e), 'error')),
+      rethink: (id) => (setView('space'), rethink(id)).catch((e) => notify(describeStorageError(e), 'error')),
       openBench: (id, ids, show) => openBench(id, ids, show).catch((e) => notify(describeStorageError(e), 'error')),
       growConcept: (ids, ai, workspaceId) => growConcept(ids, ai, workspaceId).catch((e) => notify(e instanceof Error ? e.message : String(e), 'error')),
     }),
-    [world, jumpTo, connect, disconnect, startLink, deleteWorkspace, undo, thinkHere, addToWorkspace, rethink, fitZone, growConcept, notify, openBench, sendToStudio, setStickySize, store, writeFrom],
+    [world, jumpTo, connect, disconnect, startLink, deleteWorkspace, undo, thinkHere, addToWorkspace, rethink, fitZone, growConcept, notify, openBench, sendToStudio, openStudio, store, writeFrom],
   );
 
   const lastOffer = useRef(0);
@@ -1054,7 +1041,7 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
       const w = live.current.world;
       const files = await repo.db.attachments.where('noteId').equals(note.id).toArray();
       const variant = noteVariant(note, files);
-      const size = nodeSize(variant, note.body);
+      const size = measureSticky(note, files);
       let anchor: Point = viewCenter();
       let nearText = '';
       const near = from.mode === 'near' && from.nearId ? w.items.get(from.nearId) : undefined;
@@ -1163,10 +1150,18 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
     for (const id of ids) layer.current?.querySelector<HTMLElement>(`[data-item="${CSS.escape(id)}"]`)?.classList.toggle('lifted', on);
   };
 
+  /**
+   * Whether each of the last two presses landed on open ground. A double click is reported on this
+   * box, which holds the pointer, so its own target cannot tell; and the first click on a note
+   * already moves the camera away from under the second.
+   */
+  const downs = useRef<[boolean, boolean]>([false, false]);
+
   const onPointerDown = (e: React.PointerEvent) => {
+    const p = local(e);
+    downs.current = [downs.current[1], !isUiTarget(e.target) && !itemAt(e.target, p.x, p.y)];
     if (isUiTarget(e.target)) return;
     store.stop();
-    const p = local(e);
     pointers.current.set(e.pointerId, p);
     try {
       root.current!.setPointerCapture(e.pointerId);
@@ -1350,11 +1345,6 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
     store.animateTo(fitCamera(boundsOf(zones), store.size));
   }, [settings.lastWorkspaceId, repo, store, fitZone, notify]);
 
-  const goHarbor = useCallback(() => {
-    const harbor = live.current.world.items.get(HARBOR_PLACEMENT);
-    if (harbor) fitZone(harbor);
-  }, [fitZone]);
-
   const goHome = useCallback(() => {
     const home = live.current.world.home;
     if (!home) return fitAll(true);
@@ -1436,7 +1426,6 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
         e.preventDefault();
         openComposer();
       } else if (key.toLowerCase() === 'w') goWorkshops();
-      else if (key.toLowerCase() === 'l') goHarbor();
       else if (key === 'Enter' && live.current.selected.size === 1) {
         const id = [...live.current.selected][0];
         const it = live.current.world.items.get(id);
@@ -1452,7 +1441,7 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [escape, undo, notify, store, goHome, fitAll, openComposer, goWorkshops, goHarbor]);
+  }, [escape, undo, notify, store, goHome, fitAll, openComposer, goWorkshops]);
 
   // Keeps the composer pinned to the spot it was opened at.
   useEffect(() => {
@@ -1477,12 +1466,7 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
 
   // ---- render ----------------------------------------------------------------------
 
-  const flags = (id: string, noteId?: string): NodeFlags => ({
-    selected: selected.has(id) || focusId === id,
-    recall: !!noteId && encountered.has(noteId),
-    highlight: highlight === id,
-    bookmarked: !!noteId && world.bookmarks.has(noteId),
-  });
+  const stateOf = (id: string, noteId?: string) => stateClass({ selected: selected.has(id) || focusId === id, recall: !!noteId && encountered.has(noteId), highlight: highlight === id });
 
   const nodes =
     lod === 2 && cameraReady
@@ -1491,42 +1475,23 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
           if (!it) return null;
           if (it.kind === 'memory') {
             const note = world.notes.get(it.targetId);
-            return note ? <MemoryNode key={id} item={it} note={note} files={world.attachments.get(note.id) ?? []} flags={flags(id, note.id)} /> : null;
-          }
-          if (it.kind === 'concept') {
-            const concept = world.concepts.get(it.targetId);
-            if (!concept) return null;
-            const onGo = () => {
-              setGoFor(concept.id);
-              jumpTo(id, { highlight: false });
-            };
-            const creative = concept.form
-              ? {
-                  sources: concept.sourceNoteIds.flatMap((n) => {
-                    const note = world.notes.get(n);
-                    return note ? [noteTitle(note, world.attachments.get(n)).slice(0, 14)] : [];
-                  }),
-                  // Adopting changes only the state of this same concept, so it is never made twice.
-                  onAccept: () => void repo.put('concept', { ...concept, status: 'growing' }).then(() => repo.db.creativeEvents.put({ id: uuid(), noteId: null, kind: 'accepted', key: concept.id, at: new Date().toISOString() })),
-                  onOther: () => void rethink(concept.id),
-                }
-              : undefined;
-            return <ConceptNode key={id} item={it} concept={concept} readiness={conceptReadiness(concept, (n) => world.notes.has(n))} flags={flags(id)} onGo={onGo} creative={creative} />;
+            if (!note) return null;
+            const bookmark = world.bookmarks.get(note.id);
+            return <MemoryNode key={id} item={it} note={note} files={world.attachments.get(note.id) ?? NO_FILES} state={stateOf(id, note.id)} mark={bookmark && bookmarkColor(bookmark)[0]} />;
           }
           if (it.kind === 'bench') {
             const ws = world.workspaces.get(it.targetId);
-            return ws ? <CraftBench key={id} item={it} workspace={ws} /> : null;
+            return ws ? <BenchCard key={id} item={it} workspace={ws} /> : null;
           }
-          if (it.kind === 'harbor') return <ZoneHead key={id} item={it} title={HARBOR_TITLE} role={ZONE_ROLE.harbor} flags={flags(id)} />;
           if (it.kind === 'workspace') {
             const ws = world.workspaces.get(it.targetId);
             if (!ws) return null;
-            return isZone(it) ? <ZoneHead key={id} item={it} title={ws.name} role={ZONE_ROLE.workshop} flags={flags(id)} /> : <WorkspaceLabel key={id} item={it} workspace={ws} flags={flags(id)} />;
+            return isZone(it) ? <ZoneHead key={id} item={it} title={ws.name} role={ZONE_ROLE} state={stateOf(id)} /> : <WorkspaceLabel key={id} item={it} workspace={ws} state={stateOf(id)} />;
           }
           const card = world.cards.get(it.targetId);
           if (!card) return null;
           const note = card.refId ? world.notes.get(card.refId) : undefined;
-          return <CardNode key={id} item={it} card={card} note={note} files={note ? (world.attachments.get(note.id) ?? []) : []} flags={flags(id, note?.id)} />;
+          return <CardNode key={id} item={it} card={card} note={note} files={(note && world.attachments.get(note.id)) ?? NO_FILES} state={stateOf(id, note?.id)} />;
         })
       : null;
 
@@ -1539,10 +1504,6 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
   } else if (focusItem?.kind === 'workspace') {
     const workspace = world.workspaces.get(focusItem.targetId);
     if (workspace) focusPanel = <FocusWorkspace key={workspace.id} workspace={workspace} onClose={() => setFocusId(null)} />;
-  } else if (focusItem?.kind === 'concept') {
-    const concept = world.concepts.get(focusItem.targetId);
-    const close = () => (setFocusId(null), setGoFor(null));
-    if (concept) focusPanel = concept.form ? <FocusCreative key={concept.id} concept={concept} startGo={goFor === concept.id} onClose={close} /> : <FocusConcept key={concept.id} concept={concept} startGo={goFor === concept.id} onClose={close} />;
   } else if (focusItem?.kind === 'card') {
     const card = world.cards.get(focusItem.targetId);
     const note = card?.refId ? world.notes.get(card.refId) : undefined;
@@ -1596,7 +1557,9 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
         onPointerUp={endGesture}
         onPointerCancel={endGesture}
         onDoubleClick={(e) => {
-          if (isUiTarget(e.target) || itemAt(e.target, local(e).x, local(e).y)) return;
+          if (isUiTarget(e.target) || !downs.current.every(Boolean)) return;
+          // With a note open, the ground around it is the way out of it.
+          if (focusId) return setFocusId(null);
           const p = local(e);
           const at = toWorld(store.cam, store.size, p.x, p.y);
           const workshop = [...live.current.world.items.values()].find((it) => it.kind === 'workspace' && isZone(it) && inZone(it, at));
@@ -1645,10 +1608,12 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
             <PencilRuler size={18} aria-hidden="true" />
             <span>作業場</span>
           </button>
-          <button type="button" className="tool-button" onClick={goHarbor} title="構想・創作準備へ移動（L）">
-            <Anchor size={18} aria-hidden="true" />
-            <span>構想</span>
-          </button>
+          {/* The PC has it in the rail, which the phone does not show. */}
+          {phone && (
+            <button type="button" className="tool-button" onClick={() => setPanel(panel === 'bookmarks' ? null : 'bookmarks')}>
+              <span>栞</span>
+            </button>
+          )}
           <button type="button" className={`tool-button${panel === 'groups' ? ' chosen' : ''}`} onClick={() => setPanel(panel === 'groups' ? null : 'groups')} title="自分で決めたグループをまとめて見る">
             <Group size={18} aria-hidden="true" />
             <span>グループ</span>
@@ -1674,6 +1639,9 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
                 </button>
                 <button type="button" role="menuitem" onClick={() => setPanel('workspaces')}>
                   作業場
+                </button>
+                <button type="button" role="menuitem" onClick={() => (setPanel(null), void clearOverlaps().catch((e) => notify(describeStorageError(e), 'error')))} title="重なっている付箋だけを、近くの空いた所へ動かします（Ctrl+Zで戻せます）">
+                  付箋の重なりをほどく
                 </button>
                 <button type="button" role="menuitem" onClick={() => setPanel('views')}>
                   保存した視点
@@ -1865,6 +1833,10 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
           <Search size={18} aria-hidden="true" />
           <span>探す</span>
         </button>
+        <button type="button" className={panel === 'bookmarks' ? 'chosen' : ''} onClick={() => setPanel(panel === 'bookmarks' ? null : 'bookmarks')} title="栞を挟んだ記憶の一覧">
+          <Bookmark size={18} aria-hidden="true" />
+          <span>栞</span>
+        </button>
         <button type="button" className={panel === 'trash' ? 'chosen' : ''} onClick={() => setPanel(panel === 'trash' ? null : 'trash')} title="削除した記憶を見る・戻す">
           <Trash2 size={18} aria-hidden="true" />
           <span>ゴミ箱</span>
@@ -1875,12 +1847,13 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
         </button>
       </nav>
       {/* Opened from any view, so they sit above the views rather than inside the space. */}
-      {(panel === 'search' || panel === 'settings' || panel === 'connect' || panel === 'trash') && (
+      {(panel === 'search' || panel === 'settings' || panel === 'connect' || panel === 'trash' || panel === 'bookmarks') && (
         <div className="ui top-sheet">
           {panel === 'search' && <SearchPanel onClose={closePanel} />}
           {panel === 'settings' && <SettingsPanel onClose={closePanel} />}
           {panel === 'connect' && <ConnectSheet onClose={closePanel} />}
           {panel === 'trash' && <TrashSheet onClose={closePanel} />}
+          {panel === 'bookmarks' && <BookmarksPanel onClose={closePanel} />}
         </div>
       )}
       {view !== 'space' && (

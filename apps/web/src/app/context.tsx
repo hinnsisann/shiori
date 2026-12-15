@@ -141,6 +141,51 @@ export function useBlobUrl(hash: string | undefined): string | null {
   return url;
 }
 
+/** Wide enough for a sticky note zoomed in; a phone photo is twenty times as many pixels. */
+const THUMB_PX = 640;
+/** Smaller files are shown as they are. */
+const THUMB_MIN_BYTES = 200 * 1024;
+/** Made once per file and kept until the tab closes, so moving around never decodes a full photo again. */
+const thumbs = new Map<string, Promise<string | null>>();
+
+async function makeThumb(repo: Repo, hash: string): Promise<string | null> {
+  const blob = await repo.getBlob(hash);
+  if (!blob) {
+    // Not received from the other device yet; the next time it is shown it is looked up again.
+    thumbs.delete(hash);
+    return null;
+  }
+  if (blob.size <= THUMB_MIN_BYTES) return URL.createObjectURL(blob);
+  try {
+    const bitmap = await createImageBitmap(blob, { resizeWidth: THUMB_PX, resizeQuality: 'medium' });
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    canvas.getContext('2d')!.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    const small = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', 0.8));
+    return URL.createObjectURL(small ?? blob);
+  } catch {
+    // A format this browser cannot resize (SVG, say) is left to the <img> itself.
+    return URL.createObjectURL(blob);
+  }
+}
+
+export function useThumbUrl(hash: string): string | null {
+  const repo = useRepo();
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    let made = thumbs.get(hash);
+    if (!made) thumbs.set(hash, (made = makeThumb(repo, hash)));
+    void made.then((u) => !cancelled && setUrl(u));
+    return () => {
+      cancelled = true;
+    };
+  }, [repo, hash]);
+  return url;
+}
+
 export function useMediaQuery(query: string): boolean {
   const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
   useEffect(() => {

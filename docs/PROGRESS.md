@@ -1,8 +1,10 @@
 # 進捗
 
-最終更新: 2026-12-14。2026-12-14 以降の画面構成は [SPEC_REDESIGN.md](SPEC_REDESIGN.md) が優先。仕様の正本は [SPEC.md](SPEC.md)（2.0 Thought Ocean）に、優先改修仕様 [SPEC_REV2.1.md](SPEC_REV2.1.md)（Living Thought Space）と [SPEC_REV2.2.md](SPEC_REV2.2.md)（専用領域・連続空間、**最優先**）を加えたもの。Phase ごとの記録は [REV2.1_PHASES.md](REV2.1_PHASES.md)・[REV2.2_PHASES.md](REV2.2_PHASES.md)。V1 の仕様は [history/](history/) に保管。
+最終更新: 2026-12-15。2026-12-14 以降の画面構成は [SPEC_REDESIGN.md](SPEC_REDESIGN.md) が優先。仕様の正本は [SPEC.md](SPEC.md)（2.0 Thought Ocean）に、優先改修仕様 [SPEC_REV2.1.md](SPEC_REV2.1.md)（Living Thought Space）と [SPEC_REV2.2.md](SPEC_REV2.2.md)（専用領域・連続空間、**最優先**）を加えたもの。Phase ごとの記録は [REV2.1_PHASES.md](REV2.1_PHASES.md)・[REV2.2_PHASES.md](REV2.2_PHASES.md)。V1 の仕様は [history/](history/) に保管。
 
 ## 現在地
+
+**2026-12-15**：ユーザーの改善案 8 点（付箋の全文表示と自動の大きさ、軽量化、文字の大きさ・太さ、構想・創作準備の枠の廃止、栞の色と一覧、固定ヘッダー、作業台の作り直し、ダブルクリックの開閉）を実装。ローカルのコミットのみで未 push。判断は DECISIONS.md、結果は TEST_REPORT.md の末尾。
 
 **2026-12-14**：[SPEC_REDESIGN.md](SPEC_REDESIGN.md)（スマホ拡張と見やすさ）を実装中。ローカルでコミット済み、未 push。
 - 済み：つながりを思考空間に常に線で表示（種類は線の形、選択中は藍、AI 候補は薄い点線）、シナプスのタブを廃止して統合、つながりの種類を記憶のパネルで変更、文字 14px 以上・濃い文字・藍の差し色、思考空間の道具に名前、探す・ゴミ箱・設定を左の帯に、画面ごとのコード分割、スマホの下の帯（書く・空間・時間・構想・探す）、スマホで思考空間・カレンダー・構想・作業台、タッチでは長押ししてから記憶を動かす。

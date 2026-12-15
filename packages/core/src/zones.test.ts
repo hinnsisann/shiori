@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   placeBench,
-  HARBOR_PLACEMENT,
-  HARBOR_SIZE,
   SpatialGrid,
   WORKSHOP_SIZE,
   ZONE_GAP,
@@ -34,20 +32,12 @@ function concept(id: string, patch: Partial<Concept> = {}): Concept {
 const workspace = (id: string, i: number) => ({ id, name: id, createdAt: at(i), deletedAt: null }) as Workspace;
 
 function input(patch: Partial<LayoutInput>): LayoutInput {
-  return { notes: [], attachmentsByNote: new Map(), relations: [] as Relation[], concepts: [], workspaces: [], nodesByWorkspace: new Map<string, WorkspaceNode[]>(), ...patch };
+  return { notes: [], attachmentsByNote: new Map(), relations: [] as Relation[], workspaces: [], nodesByWorkspace: new Map<string, WorkspaceNode[]>(), ...patch };
 }
 
 const home = { x: 0, y: 0 };
 
 describe('zones (Rev.2.2 04)', () => {
-  it('gives someone starting from nothing a harbor at the reference spot', () => {
-    const { put } = arrangeZones([], input({}), 'now', home, true);
-    const harbor = put.find((p) => p.id === HARBOR_PLACEMENT)!;
-    expect(harbor).toMatchObject({ targetType: 'harbor', w: HARBOR_SIZE.w, h: HARBOR_SIZE.h });
-    expect(harbor.x - harbor.w / 2).toBe(900);
-    expect(harbor.y - harbor.h / 2).toBe(400);
-  });
-
   it('never moves memories, keeps zones clear of them, and changes nothing when run again', () => {
     const notes = Array.from({ length: 80 }, (_, i) => note(`n${i}`, i * 5));
     const memories = placeMissing([], input({ notes }), 'now');
@@ -56,56 +46,37 @@ describe('zones (Rev.2.2 04)', () => {
       { id: 'c2', workspaceId: 'w', kind: 'note', refId: 'n2', x: 400, y: 300, width: 240, height: 120 },
     ] as WorkspaceNode[];
     const legacy: Placement = { id: 'workspace:w', targetType: 'workspace', targetId: 'w', variant: 'workspace', x: 100, y: 14, w: 200, h: 28, userMoved: false, updatedAt: 'old' };
-    const oldConcept: Placement = { id: 'concept:k', targetType: 'concept', targetId: 'k', variant: 'concept', x: -3000, y: -3000, w: 300, h: 100, userMoved: false, updatedAt: 'old' };
-    const existing = [...memories, legacy, oldConcept];
-    const data = input({ notes, workspaces: [workspace('w', 0)], concepts: [concept('k')], nodesByWorkspace: new Map([['w', board]]) });
-    const { put, shiftCards } = arrangeZones(existing, data, 'now', home, true);
+    const existing = [...memories, legacy];
+    const data = input({ notes, workspaces: [workspace('w', 0)], nodesByWorkspace: new Map([['w', board]]) });
+    const { put, shiftCards } = arrangeZones(existing, data, 'now', home);
 
     expect(put.some((p) => p.targetType === 'memory')).toBe(false);
     expect(shiftCards).toEqual([]);
     const zone = put.find((p) => p.id === 'workspace:w')!;
-    const harbor = put.find((p) => p.id === HARBOR_PLACEMENT)!;
     expect(zone).toMatchObject({ variant: 'workshop', w: WORKSHOP_SIZE.w, h: WORKSHOP_SIZE.h });
     // The board keeps its arrangement and its cards stay inside the zone.
     const cards = board.map((c) => workspaceNodeRect(workspaceAnchor(zone), c));
     expect(cards[1].x - cards[0].x).toBe(400);
     for (const c of cards) expect(inZone(zone, c)).toBe(true);
-    for (const z of [zone, harbor]) for (const m of memories) expect(overlaps(rectBounds(z, ZONE_GAP - 1), rectBounds(m))).toBe(false);
-    expect(overlaps(rectBounds(zone), rectBounds(harbor))).toBe(false);
-    // The concept that lay in the open now lies in the harbor.
-    expect(inZone(harbor, put.find((p) => p.id === 'concept:k')!)).toBe(true);
+    for (const m of memories) expect(overlaps(rectBounds(zone, ZONE_GAP - 1), rectBounds(m))).toBe(false);
 
     const after = [...existing.filter((p) => !put.some((q) => q.id === p.id)), ...put];
-    expect(arrangeZones(after, data, 'later', home, false)).toEqual({ put: [], shiftCards: [] });
-    expect(arrangeZones(after, data, 'later', home, true)).toEqual({ put: [], shiftCards: [] });
+    expect(arrangeZones(after, data, 'later', home)).toEqual({ put: [], shiftCards: [] });
   });
 
   it('moves cards of an old board that lay left of or above its label below the title band', () => {
     const board = [{ id: 'c1', workspaceId: 'w', kind: 'text', x: -300, y: -50, width: 240, height: 120 }] as WorkspaceNode[];
-    const { put, shiftCards } = arrangeZones([], input({ workspaces: [workspace('w', 0)], nodesByWorkspace: new Map([['w', board]]) }), 'now', home, true);
+    const { put, shiftCards } = arrangeZones([], input({ workspaces: [workspace('w', 0)], nodesByWorkspace: new Map([['w', board]]) }), 'now', home);
     expect(shiftCards).toEqual([{ workspaceId: 'w', dx: 300, dy: 50 }]);
     const zone = put.find((p) => p.id === 'workspace:w')!;
     expect(inZone(zone, workspaceNodeRect(workspaceAnchor(zone), { ...board[0], x: 0, y: 0 }))).toBe(true);
   });
 
   it('puts a second workshop next to the first one', () => {
-    const { put } = arrangeZones([], input({ workspaces: [workspace('a', 0), workspace('b', 1)] }), 'now', home, true);
+    const { put } = arrangeZones([], input({ workspaces: [workspace('a', 0), workspace('b', 1)] }), 'now', home);
     const [a, b] = ['workspace:a', 'workspace:b'].map((id) => put.find((p) => p.id === id)!);
     expect(overlaps(rectBounds(a, ZONE_GAP - 1), rectBounds(b))).toBe(false);
     expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(WORKSHOP_SIZE.w * 2);
-  });
-
-  it('fills the harbor row by row and grows it downward when full, never onto others', () => {
-    const many = Array.from({ length: 20 }, (_, i) => concept(`k${i}`));
-    const { put } = arrangeZones([], input({ concepts: many }), 'now', home, true);
-    const harbor = put.find((p) => p.id === HARBOR_PLACEMENT)!;
-    expect(harbor.h).toBeGreaterThan(HARBOR_SIZE.h);
-    expect(harbor.x - harbor.w / 2).toBe(900);
-    expect(harbor.y - harbor.h / 2).toBe(400);
-    const placed = put.filter((p) => p.targetType === 'concept');
-    expect(placed).toHaveLength(20);
-    for (const p of placed) expect(inZone(harbor, p)).toBe(true);
-    for (const p of placed) for (const q of placed) if (p !== q) expect(overlaps(rectBounds(p), rectBounds(q))).toBe(false);
   });
 
   it('refuses to grow into something else', () => {

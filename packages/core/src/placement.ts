@@ -1,12 +1,13 @@
 import type { Point } from './camera';
 import { SpatialGrid, rectBounds, type Rect } from './spatial';
-import type { Attachment, Concept, Note, Relation, Workspace, WorkspaceNode } from './types';
+import type { Attachment, Note, Relation, TextSize, Workspace, WorkspaceNode } from './types';
 import { bigrams, jaccard } from './ai';
 
 /**
  * PLACE-01..05: every note, concept and workspace label has one lasting world
  * position. Positions are chosen once and only change when the user drags.
  */
+/** 'concept' and 'harbor' remain only in rows stored before concepts moved to the studio; they are not shown. */
 export type PlacementTarget = 'memory' | 'concept' | 'workspace' | 'harbor' | 'bench';
 
 /** What a node shows, which decides its base size and far-view mark. */
@@ -21,6 +22,8 @@ export interface Placement extends Rect {
   /** True once the user has dragged it; automatic placement never touches such a node. */
   userMoved: boolean;
   updatedAt: string;
+  /** The content this size was measured for; a memory is measured again when it differs. */
+  fitFor?: string;
 }
 
 export const placementId = (type: PlacementTarget, id: string) => `${type}:${id}`;
@@ -62,17 +65,59 @@ export function nodeSize(variant: NodeVariant, text: string): { w: number; h: nu
   return { w, h: META_WU + Math.min(maxLines, Math.max(1, lines)) * LINE_WU + (variant === 'concept' ? LINE_WU : 0) };
 }
 
+/** Width of a sticky note: longer text gets a wider note, so it never becomes a thin tower. */
+export function stickyWidth(variant: NodeVariant, body: string, textSize: TextSize = 'normal'): number {
+  const chars = body.length;
+  const base = chars > 2500 ? 720 : chars > 1200 ? 560 : chars > 500 ? 440 : chars > 160 ? 320 : chars > 60 ? 260 : 200;
+  const scale = { normal: 1, large: 1.25, xlarge: 1.6 }[textSize];
+  return Math.round(Math.max(variant === 'text' || variant === 'long' ? 0 : 220, base) * scale);
+}
+
 /**
- * Rev.2.3 14.5: a creative seed is as tall as what it shows (preview, sources, actions), so
- * forms differ in height; a Rev.2.2 concept keeps its old size.
+ * Where a note goes when its size changes: it keeps its top-left corner, so it grows down and
+ * to the right. When that would cover a neighbour, another corner is kept if it covers less.
+ * Nothing else moves, and the note never leaves the place the person knows it by.
  */
-export function conceptNodeSize(c: Pick<Concept, 'name' | 'summary' | 'form' | 'blocks' | 'sourceNoteIds'>): { w: number; h: number } {
-  if (!c.form) return nodeSize('concept', `${c.name}\n${c.summary}`);
-  const w = 360;
-  const linesOf = (t: string, max: number) => Math.min(max, Math.max(1, Math.ceil((t.length * CHAR_WU) / (w - 16))));
-  const preview = (c.blocks ?? []).find((b) => b.text.trim());
-  const lines = 1 + linesOf(c.summary || ' ', 3) + (preview ? 1 + linesOf(preview.text, 2) : 0) + (c.sourceNoteIds.length ? 1 : 0) + 3;
-  return { w, h: META_WU + lines * LINE_WU };
+export function resizeInPlace(old: Rect, size: { w: number; h: number }, grid: SpatialGrid<Rect>): Point {
+  const dx = (size.w - old.w) / 2;
+  const dy = (size.h - old.h) / 2;
+  let best = { x: old.x + dx, y: old.y + dy };
+  let least = Infinity;
+  for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1], [0, 1], [0, 0]]) {
+    const p = { x: old.x + sx * dx, y: old.y + sy * dy };
+    const b = rectBounds({ ...p, ...size });
+    let covered = 0;
+    for (const other of grid.query(b)) {
+      if (other.id === old.id) continue;
+      const o = rectBounds(other);
+      covered += (Math.min(b.maxX, o.maxX) - Math.max(b.minX, o.minX)) * (Math.min(b.maxY, o.maxY) - Math.max(b.minY, o.minY));
+    }
+    if (covered < least) {
+      least = covered;
+      best = p;
+    }
+    if (!covered) break;
+  }
+  return best;
+}
+
+/**
+ * Asked for by the person: the notes that overlap something go to the nearest free ground, the
+ * larger ones staying put. Returns only the notes that have to move, with their new centres.
+ */
+export function untangle(notes: Rect[], fixed: Iterable<Rect>): { id: string; x: number; y: number }[] {
+  const grid = new SpatialGrid<Rect>(fixed);
+  const moves: { id: string; x: number; y: number }[] = [];
+  for (const note of [...notes].sort((a, b) => b.w * b.h - a.w * a.h || (a.id < b.id ? -1 : 1))) {
+    let placed = note;
+    if (grid.collides(rectBounds(note))) {
+      const spot = findFreeSpot(grid, note, note, note.id, NODE_GAP / 2);
+      placed = { ...note, ...spot };
+      moves.push({ id: note.id, ...spot });
+    }
+    grid.insert(placed);
+  }
+  return moves;
 }
 
 /**
@@ -115,9 +160,10 @@ export interface LayoutInput {
   notes: Note[];
   attachmentsByNote: Map<string, Attachment[]>;
   relations: Relation[];
-  concepts: Concept[];
   workspaces: Workspace[];
   nodesByWorkspace: Map<string, WorkspaceNode[]>;
+  /** The measured size of a note; without it the size is estimated from the text. */
+  noteSize?(note: Note, files: Attachment[]): { w: number; h: number; fitFor?: string };
 }
 
 /** Label size of a workspace name; the label sits at the workspace anchor. */
@@ -160,7 +206,7 @@ export function extentOf(nodes: Pick<WorkspaceNode, 'x' | 'y' | 'width' | 'heigh
  * Gives a position to every note that has none, without moving existing
  * placements. Used for the one-time migration and for notes that arrive by
  * sync or from the phone (PLACE-02). Deterministic for the same input.
- * Zones, workspaces and concepts are laid out by `arrangeZones` (Rev.2.2).
+ * Zones are laid out by `arrangeZones` (Rev.2.2).
  */
 export function placeMissing(existing: Placement[], input: LayoutInput, now: string, home?: Point): Placement[] {
   const grid = new SpatialGrid<Rect>(existing);
@@ -190,7 +236,7 @@ export function placeMissing(existing: Placement[], input: LayoutInput, now: str
     if (placed.has(id)) continue;
     const files = input.attachmentsByNote.get(note.id) ?? [];
     const variant = noteVariant(note, files);
-    const size = nodeSize(variant, note.body.slice(0, EXCERPT_CHARS));
+    const size = input.noteSize?.(note, files) ?? nodeSize(variant, note.body.slice(0, EXCERPT_CHARS));
     const near = (neighbours.get(note.id) ?? []).map((n) => placed.get(placementId('memory', n))).find(Boolean);
     // The first layout follows time; later arrivals settle near the place the user last recorded at.
     const anchor = near ? { x: near.x, y: near.y } : (home ?? timeAnchor(note.createdAt, epoch, note.id));

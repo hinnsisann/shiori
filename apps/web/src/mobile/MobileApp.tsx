@@ -18,6 +18,7 @@ import { PHONE_STEPS, Tutorial } from '../app/Tutorial';
 import { useSyncView } from '../app/syncManager';
 import { useDraft } from '../app/useDraft';
 import { SimilarNotes } from '../app/SimilarNotes';
+import { textClass } from '../ocean/sticky';
 
 /**
  * Keeps the layout inside the visual viewport so the save button stays above
@@ -274,7 +275,9 @@ function NoteView() {
       <h1>
         {noteTitle(note, files)} <DemoBadge note={note} />
       </h1>
-      <RichText text={note.body} />
+      <div className={`m-note-body${textClass(note)}`}>
+        <RichText text={note.body} />
+      </div>
       <div className="attachments">
         {files.map((a) => (
           <AttachmentView key={a.id} attachment={a} />

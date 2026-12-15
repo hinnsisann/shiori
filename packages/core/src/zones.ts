@@ -1,21 +1,16 @@
 import type { Point } from './camera';
 import { SpatialGrid, rectBounds, type Rect } from './spatial';
-import { ZONE_HEAD, ZONE_PAD, conceptNodeSize, extentOf, findFreeSpot, placementId, workspaceAnchor, workspaceNodeRect, type LayoutInput, type Placement } from './placement';
+import { ZONE_HEAD, ZONE_PAD, extentOf, findFreeSpot, placementId, workspaceAnchor, workspaceNodeRect, type LayoutInput, type Placement } from './placement';
 
 /**
- * Rev.2.2: the free ocean holds two kinds of places with a border — workshops (one per
- * workspace) and the launch harbor (one, for concepts). Both are placements in the same
- * world: a workshop is the workspace's own placement grown to the size of its zone.
+ * Rev.2.2: workshops are the places with a border in the free ocean, one per workspace: the
+ * workspace's own placement grown to the size of its zone. Concepts live in the studio.
  */
 export const WORKSHOP_SIZE = { w: 1120, h: 760 };
-export const HARBOR_SIZE = { w: 1040, h: 720 };
 /** 03.3: the least distance between a zone and anything else. */
 export const ZONE_GAP = 160;
-export const HARBOR_ID = 'main';
-export const HARBOR_PLACEMENT = placementId('harbor', HARBOR_ID);
 /** 04.2: where the zones go for someone who starts from nothing, as top-left offsets from home. */
 const FIRST_WORKSHOP = { x: 900, y: -550 };
-const FIRST_HARBOR = { x: 900, y: 400 };
 /** Spacing of the grid the contents of a zone are fitted to, and between neighbours in it. */
 const CELL = 24;
 const GROW_STEP = 240;
@@ -98,49 +93,29 @@ export function newWorkshopSpot(grid: SpatialGrid<Rect>, size: { w: number; h: n
 }
 
 export interface ZoneChanges {
-  /** Placements to write: new or converted zones and concepts laid into the harbor. */
+  /** Placements to write: new or converted zones. */
   put: Placement[];
   /** Card offsets to shift so that every card of an old board sits below the title band. */
   shiftCards: { workspaceId: string; dx: number; dy: number }[];
 }
 
 /**
- * Rev.2.2 04/15: gives the world its harbor, turns every live workspace into a workshop zone,
- * and lays concepts that have no place into the harbor. Memories are never moved; an old board
- * keeps its cards' arrangement and moves as a whole only when its zone would cover something.
- * With `relocateConcepts` (the one-time migration) concepts lying outside the harbor move in.
+ * Rev.2.2 04/15: turns every live workspace into a workshop zone. Memories are never moved; an
+ * old board keeps its cards' arrangement and moves as a whole only when its zone would cover something.
  * Running it again on its own result changes nothing.
  */
-export function arrangeZones(existing: Placement[], input: LayoutInput, now: string, home: Point, relocateConcepts: boolean): ZoneChanges {
+export function arrangeZones(existing: Placement[], input: LayoutInput, now: string, home: Point): ZoneChanges {
   const placed = new Map(existing.map((p) => [p.id, p]));
   const live = new Set(input.workspaces.filter((w) => !w.deletedAt).map((w) => w.id));
   const legacy = (p: Placement) => p.targetType === 'workspace' && p.variant !== 'workshop' && live.has(p.targetId);
   const grid = new SpatialGrid<Rect>();
   for (const p of existing) {
-    if (legacy(p) || (relocateConcepts && p.targetType === 'concept')) continue;
+    if (legacy(p)) continue;
     grid.insert(p);
     if (p.targetType === 'workspace') for (const node of input.nodesByWorkspace.get(p.targetId) ?? []) grid.insert(workspaceNodeRect(workspaceAnchor(p), node));
   }
   const put: Placement[] = [];
   const shiftCards: ZoneChanges['shiftCards'] = [];
-  const write = (p: Placement) => {
-    grid.remove(p.id);
-    grid.insert(p);
-    placed.set(p.id, p);
-    const i = put.findIndex((q) => q.id === p.id);
-    if (i >= 0) put[i] = p;
-    else put.push(p);
-  };
-  const empty = !existing.some((p) => p.targetType === 'memory');
-
-  let harbor = placed.get(HARBOR_PLACEMENT);
-  if (!harbor) {
-    const want = centred({ x: home.x + FIRST_HARBOR.x, y: home.y + FIRST_HARBOR.y }, HARBOR_SIZE);
-    const spot = empty || clear(grid, { id: HARBOR_PLACEMENT, ...want, ...HARBOR_SIZE }, ZONE_GAP, () => false) ? want : findFreeSpot(grid, want, HARBOR_SIZE, HARBOR_PLACEMENT, ZONE_GAP);
-    harbor = { id: HARBOR_PLACEMENT, targetType: 'harbor', targetId: HARBOR_ID, variant: 'harbor', ...HARBOR_SIZE, ...spot, userMoved: false, updatedAt: now };
-    write(harbor);
-  }
-
   const workspaces = input.workspaces.filter((w) => !w.deletedAt).sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : 1));
   let lastWorkshop = [...placed.values()].filter((p) => p.variant === 'workshop').at(-1) ?? null;
   for (const workspace of workspaces) {
@@ -159,41 +134,14 @@ export function arrangeZones(existing: Placement[], input: LayoutInput, now: str
       spot = clear(grid, { id, ...stay, ...size }, ZONE_GAP, () => false) ? stay : findFreeSpot(grid, stay, size, id, ZONE_GAP);
     } else spot = newWorkshopSpot(grid, size, id, lastWorkshop, home);
     const zone: Placement = { id, targetType: 'workspace', targetId: workspace.id, variant: 'workshop', ...size, ...spot, userMoved: old?.userMoved ?? false, updatedAt: now };
-    write(zone);
+    grid.insert(zone);
+    put.push(zone);
     for (const node of nodes) grid.insert(workspaceNodeRect(workspaceAnchor(zone), { ...node, x: node.x + shift.dx, y: node.y + shift.dy }));
     if (shift.dx || shift.dy) shiftCards.push({ workspaceId: workspace.id, ...shift });
     lastWorkshop = zone;
   }
 
-  const concepts = input.concepts.filter((c) => !c.deletedAt).sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : 1));
-  for (const concept of concepts) {
-    const id = placementId('concept', concept.id);
-    const old = placed.get(id);
-    if (old && (!relocateConcepts || inZone(harbor, old))) continue;
-    const size = conceptNodeSize(concept);
-    const p = placeInHarbor(harbor, [...placed.values()], grid, size, id);
-    if (p.harbor !== harbor) {
-      harbor = { ...p.harbor, updatedAt: now };
-      write(harbor);
-    }
-    write({ id, targetType: 'concept', targetId: concept.id, variant: 'concept', ...size, ...p.spot, userMoved: old?.userMoved ?? false, updatedAt: now });
-  }
   return { put, shiftCards };
-}
-
-/**
- * A spot for a concept inside the harbor, growing the harbor when it is full (04.4). When it
- * cannot grow either, the concept goes to free ground beside it and `outside` says so.
- */
-export function placeInHarbor(harbor: Placement, placements: Iterable<Rect>, grid: SpatialGrid<Rect>, size: { w: number; h: number }, id: string): { spot: Point; harbor: Placement; outside: boolean } {
-  const inside = (zone: Rect) => [...placements].filter((r) => r.id.startsWith('concept:') && r.id !== id && inZone(zone, r));
-  const spot = spotInZone(harbor, inside(harbor), size);
-  if (spot) return { spot, harbor, outside: false };
-  const own = new Set(inside(harbor).map((r) => r.id));
-  const grown = growZone(harbor, grid, size, (other) => own.has(other));
-  const again = grown && spotInZone(grown, inside(grown), size);
-  if (grown && again) return { spot: again, harbor: grown, outside: false };
-  return { spot: findFreeSpot(grid, { x: harbor.x, y: harbor.y + harbor.h / 2 + size.h }, size, id), harbor, outside: true };
 }
 
 /** Rev.2.3 03.1: the bench of a workshop, inside its zone (width within 760–920 WU). */

@@ -12,7 +12,7 @@ const SettingsPage = lazy(() => import('../app/SettingsPage').then((m) => ({ def
 import { semanticSearch } from '../ai/engine';
 import { useOcean } from './actions';
 
-export type Panel = 'search' | 'catalog' | 'menu' | 'settings' | 'workspaces' | 'views' | 'connect' | 'trash' | 'groups' | null;
+export type Panel = 'search' | 'catalog' | 'menu' | 'settings' | 'workspaces' | 'views' | 'connect' | 'trash' | 'groups' | 'bookmarks' | null;
 
 /** A temporary layer over the world; closing it returns focus to where it was (FIND-01). */
 export function Sheet({ title, onClose, children, wide = false }: { title: string; onClose(): void; children: React.ReactNode; wide?: boolean }) {

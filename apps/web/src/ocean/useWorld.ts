@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { SpatialGrid, arrangeZones, placeMissing, workspaceAnchor, workspaceNodeRect } from '@shiori/core';
+import { SpatialGrid, arrangeZones, noteVariant, placeMissing, resizeInPlace, workspaceAnchor, workspaceNodeRect } from '@shiori/core';
 import type { AiCandidate, Attachment, Bookmark, Concept, NodeVariant, Note, Placement, Point, Rect, Relation, Workspace, WorkspaceEdge, WorkspaceNode } from '@shiori/core';
 import { useNotify, useRepo } from '../app/context';
+import { fitKey, measureSticky } from './sticky';
 
-/** A workspace item is its whole workshop zone (Rev.2.2); 'harbor' is the launch harbor. */
-export type ItemKind = 'memory' | 'concept' | 'workspace' | 'card' | 'harbor' | 'bench';
+/** A workspace item is its whole workshop zone (Rev.2.2). Concepts are seen in the studio only. */
+export type ItemKind = 'memory' | 'workspace' | 'card' | 'bench';
+/** No attachments, as one shared value, so a note without any is not drawn again for nothing. */
+export const NO_FILES: Attachment[] = [];
 
 /** Anything drawn in the world, with its current world rectangle. */
 export interface Item extends Rect {
@@ -36,14 +39,39 @@ export interface World {
   home: Point | null;
 }
 
+/** The first time after an update, or a large sync: worth a word, since notes may now overlap. */
+const MANY_RESIZED = 5;
+
 export const itemId = (kind: ItemKind, id: string) => `${kind === 'card' ? 'node' : kind}:${id}`;
+
+/**
+ * Every sticky shows its whole text, so a note whose text changed here or on another device gets
+ * the size it needs now. Its neighbours stay where they are.
+ */
+function fitNotes(existing: Placement[], base: { live: Note[]; attachments: Map<string, Attachment[]> }, now: string): Placement[] {
+  const placed = new Map(existing.map((p) => [p.id, p]));
+  const out: Placement[] = [];
+  let grid: SpatialGrid<Rect> | null = null;
+  for (const note of base.live) {
+    const p = placed.get(`memory:${note.id}`);
+    const files = base.attachments.get(note.id) ?? NO_FILES;
+    if (!p || p.fitFor === fitKey(note, files)) continue;
+    const size = measureSticky(note, files);
+    grid ??= new SpatialGrid<Rect>(existing);
+    const next = { ...p, ...size, ...resizeInPlace(p, size, grid), variant: noteVariant(note, files), updatedAt: now };
+    grid.insert(next);
+    out.push(next);
+  }
+  return out;
+}
 
 export function useWorld(): World {
   const repo = useRepo();
   const notify = useNotify();
   const notes = useLiveQuery(() => repo.db.notes.toArray(), [repo]);
   const attachmentList = useLiveQuery(() => repo.db.attachments.toArray(), [repo]);
-  const placementList = useLiveQuery(() => repo.db.placements.toArray(), [repo]);
+  // Rows of the former harbor and its concepts stay stored but take no room in the space.
+  const placementList = useLiveQuery(() => repo.db.placements.where('targetType').anyOf('memory', 'workspace', 'bench').toArray(), [repo]);
   const relationList = useLiveQuery(() => repo.db.relations.toArray(), [repo]);
   const conceptList = useLiveQuery(() => repo.db.concepts.toArray(), [repo]);
   const workspaceList = useLiveQuery(() => repo.db.workspaces.toArray(), [repo]);
@@ -52,9 +80,7 @@ export function useWorld(): World {
   const bookmarkList = useLiveQuery(() => repo.db.bookmarks.toArray(), [repo]);
   const candidateList = useLiveQuery(() => repo.db.candidates.where('status').equals('candidate').toArray(), [repo]);
   const home = useLiveQuery(() => repo.getMeta<Point>('home'), [repo]);
-  // Rev.2.2 15: set once the concepts that lay in the open were moved into the harbor.
-  const zonesMigrated = useLiveQuery(async () => (await repo.getMeta<boolean>('zones-v1')) ?? false, [repo]);
-  const ready = !!(notes && attachmentList && placementList && relationList && conceptList && workspaceList && cardList && edgeList && bookmarkList && candidateList) && zonesMigrated !== undefined;
+  const ready = !!(notes && attachmentList && placementList && relationList && conceptList && workspaceList && cardList && edgeList && bookmarkList && candidateList);
 
   const base = useMemo(() => {
     const live = (notes ?? []).filter((n) => !n.deletedAt);
@@ -78,39 +104,39 @@ export function useWorld(): World {
   useEffect(() => {
     if (!ready || placing.current) return;
     const existing = placementList!;
-    const input = { notes: base.live, attachmentsByNote: base.attachments, relations: base.relations, concepts: [...base.concepts.values()], workspaces: [...base.workspaces.values()], nodesByWorkspace: base.cardsByWorkspace };
+    const input = { notes: base.live, attachmentsByNote: base.attachments, relations: base.relations, workspaces: [...base.workspaces.values()], nodesByWorkspace: base.cardsByWorkspace, noteSize: measureSticky };
     const now = new Date().toISOString();
     const added = placeMissing(existing, input, now, existing.length ? (home ?? { x: 0, y: 0 }) : undefined);
     // Zones are laid out once every memory has its place, so they find free ground around them.
-    const zones = added.length ? { put: [], shiftCards: [] } : arrangeZones(existing, input, now, home ?? { x: 0, y: 0 }, !zonesMigrated);
-    if (!added.length && !zones.put.length && !zones.shiftCards.length && zonesMigrated) return;
+    const zones = added.length ? { put: [], shiftCards: [] } : arrangeZones(existing, input, now, home ?? { x: 0, y: 0 });
+    const resized = added.length || zones.put.length ? [] : fitNotes(existing, base, now);
+    if (!added.length && !zones.put.length && !zones.shiftCards.length && !resized.length) return;
     placing.current = true;
     const known = new Map(existing.map((p) => [p.id, p.updatedAt]));
     void (async () => {
       // Only what nobody changed meanwhile is written: a position set by a user action wins.
       await repo.db.transaction('rw', repo.db.placements, async () => {
-        const writes = [...added, ...zones.put];
+        const writes = [...added, ...zones.put, ...resized];
         const present = await repo.db.placements.bulkGet(writes.map((p) => p.id));
         await repo.db.placements.bulkPut(writes.filter((p, i) => present[i]?.updatedAt === known.get(p.id)));
       });
+      if (resized.length >= MANY_RESIZED) notify(`${resized.length}枚の付箋を、全文が見える大きさにしました。位置は変えていません。重なりが気になるときは「その他」→「付箋の重なりをほどく」`);
       for (const { workspaceId, dx, dy } of zones.shiftCards) {
         const cards = await repo.db.nodes.where('workspaceId').equals(workspaceId).toArray();
         await repo.write(cards.map((c) => ({ type: 'node' as const, record: { ...c, x: c.x + dx, y: c.y + dy } })));
       }
-      if (!added.length && !zonesMigrated) await repo.setMeta('zones-v1', true);
     })()
       .catch((e: unknown) => notify(`配置を保存できませんでした（${e instanceof Error ? e.message : String(e)}）`, 'error'))
       .finally(() => (placing.current = false));
-  }, [ready, base, placementList, home, zonesMigrated, repo, notify]);
+  }, [ready, base, placementList, home, repo, notify]);
 
   return useMemo(() => {
     const placements = new Map((placementList ?? []).map((p) => [p.id, p]));
     const items = new Map<string, Item>();
     for (const p of placements.values()) {
       if (p.targetType === 'memory' && !base.notes.has(p.targetId)) continue;
-      if (p.targetType === 'concept' && !base.concepts.has(p.targetId)) continue;
       if ((p.targetType === 'workspace' || p.targetType === 'bench') && !base.workspaces.has(p.targetId)) continue;
-      items.set(p.id, { id: p.id, x: p.x, y: p.y, w: p.w, h: p.h, kind: p.targetType, targetId: p.targetId, variant: p.variant, ...(p.targetType === 'bench' ? { workspaceId: p.targetId } : {}) });
+      items.set(p.id, { id: p.id, x: p.x, y: p.y, w: p.w, h: p.h, kind: p.targetType as ItemKind, targetId: p.targetId, variant: p.variant, ...(p.targetType === 'bench' ? { workspaceId: p.targetId } : {}) });
       if (p.targetType !== 'workspace') continue;
       for (const card of base.cardsByWorkspace.get(p.targetId) ?? []) {
         // A card that points at a trashed note is not drawn; the note is still in the trash.

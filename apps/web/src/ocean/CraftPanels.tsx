@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { X } from 'lucide-react';
 import { ATTRIBUTE_TYPES, BUILTIN_FORMS, DIRECTIONS, addIngredient, discoveryPools, emptyCraft, formById, noteTitle, safeArtifactName, setKey, uuid } from '@shiori/core';
@@ -7,6 +7,7 @@ import { NotePicker } from '../app/components';
 import { useNotify, useRepo, useSettings } from '../app/context';
 import { adoptProposal, aiBlocked, newRun, profileNote, runCraft } from '../ai/creative';
 import { useOcean } from './actions';
+import { AutoField } from './AutoField';
 import { ingredientLabel } from './CraftBench';
 
 const POOL_LABEL = { related: '関連', complement: '補完', distant: '異分野', dormant: '長く使われていない' } as const;
@@ -19,8 +20,13 @@ const POOL_LABEL = { related: '関連', complement: '補完', distant: '異分�
 const stop = (e: React.SyntheticEvent) => e.stopPropagation();
 
 function Panel({ label, onClose, children, wide }: { label: string; onClose(): void; children: React.ReactNode; wide?: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  // Escape works at once, without pressing something in the panel first.
+  useEffect(() => box.current?.focus(), []);
   return (
     <div
+      ref={box}
+      tabIndex={-1}
       className={`focus craft-panel ui${wide ? ' wide' : ''}`}
       role="dialog"
       aria-label={label}
@@ -266,12 +272,30 @@ export function AttributeList({ profile }: { profile: { attributes: { id: string
   );
 }
 
-const patch = async (repo: ReturnType<typeof useRepo>, runId: string, proposalId: string, fn: (p: CreativeProposal, run: CraftRun) => CreativeProposal) => {
+/** What came out of a bench and is still to be decided or already growing, the latest first. */
+export function openProposals(runs: CraftRun[]): { p: CreativeProposal; run: CraftRun }[] {
+  return runs
+    .flatMap((run) => run.proposals.filter((p) => !p.duplicateOf && p.status !== 'dismissed').map((p) => ({ p, run })))
+    .sort((a, b) => (a.p.createdAt < b.p.createdAt ? 1 : -1));
+}
+
+export const patchProposal = async (repo: ReturnType<typeof useRepo>, runId: string, proposalId: string, fn: (p: CreativeProposal, run: CraftRun) => CreativeProposal) => {
   await repo.db.transaction('rw', repo.db.craftRuns, async () => {
     const run = await repo.db.craftRuns.get(runId);
     if (run) await repo.db.craftRuns.put({ ...run, proposals: run.proposals.map((p) => (p.id === proposalId ? fn(p, run) : p)) });
   });
 };
+
+/** A possibility becomes a concept; either its title or one line about it is enough to start. */
+export async function growProposal(repo: ReturnType<typeof useRepo>, runId: string, proposalId: string, workspaceId: string) {
+  const stored = (await repo.db.craftRuns.get(runId))?.proposals.find((x) => x.id === proposalId);
+  const title = stored?.title.trim() || stored?.summary.trim().split('\n')[0].slice(0, 40);
+  if (!stored || !title) return null;
+  if (title !== stored.title) await patchProposal(repo, runId, proposalId, (x) => ({ ...x, title }));
+  const concept = await adoptProposal(repo, runId, proposalId, 'growing', workspaceId);
+  if (concept) await repo.db.creativeEvents.put({ id: uuid(), noteId: null, kind: 'accepted', key: concept.id, at: new Date().toISOString() });
+  return concept;
+}
 
 /** 04.4–04.5: one proposal read and grown; an AI proposal stays as it came, edits go to a branch. */
 export function ProposalPanel({ workspace, runId, proposalId, onOpen, onClose }: { workspace: Workspace; runId: string; proposalId: string; onOpen(o: { runId: string; proposalId: string }): void; onClose(): void }) {
@@ -287,7 +311,7 @@ export function ProposalPanel({ workspace, runId, proposalId, onOpen, onClose }:
   if (!run || !p) return null;
   const form = formById(forms, p.form) ?? formById(forms, 'free')!;
   const editable = p.origin === 'human' && p.status !== 'accepted';
-  const set = (fn: (p: CreativeProposal) => CreativeProposal) => void patch(repo, runId, proposalId, fn);
+  const set = (fn: (p: CreativeProposal) => CreativeProposal) => void patchProposal(repo, runId, proposalId, fn);
   const setBlock = (id: string, change: Partial<CreativeBlock>) => set((x) => ({ ...x, blocks: x.blocks.map((b) => (b.id === id ? { ...b, ...change } : b)) }));
   const blocked = aiBlocked(settings.ai);
 
@@ -329,11 +353,9 @@ export function ProposalPanel({ workspace, runId, proposalId, onOpen, onClose }:
   };
 
   const grow = async () => {
-    if (!p.title.trim() || !p.summary.trim()) return notify('題名と核心を書いてから育ててください', 'error');
-    const concept = await adoptProposal(repo, runId, proposalId, 'growing', workspace.id);
-    if (!concept) return;
-    await repo.db.creativeEvents.put({ id: uuid(), noteId: null, kind: 'accepted', key: concept.id, at: new Date().toISOString() });
-    notify(`「${concept.name}」を構想・創作準備に置きました`);
+    const concept = await growProposal(repo, runId, proposalId, workspace.id);
+    if (!concept) return notify('題名か、どんな可能性かを一行書いてから育ててください', 'error');
+    notify(`「${concept.name}」を構想スタジオの「進めている構想」に加えました`);
   };
 
   const refuse = async () => {
@@ -367,8 +389,8 @@ export function ProposalPanel({ workspace, runId, proposalId, onOpen, onClose }:
       {p.origin === 'ai' && p.status !== 'accepted' && <p className="small muted">AI からの提案です。まだ採用していません。書き換えるときは元の案を残して分岐します。</p>}
       {editable ? (
         <>
-          <input className="focus-title" key={`t${p.id}`} defaultValue={p.title} placeholder="題名" aria-label="題名" onBlur={(e) => e.target.value !== p.title && set((x) => ({ ...x, title: e.target.value }))} />
-          <textarea key={`s${p.id}`} defaultValue={p.summary} rows={2} placeholder="核心（一〜三文）" aria-label="核心" onBlur={(e) => e.target.value !== p.summary && set((x) => ({ ...x, summary: e.target.value }))} />
+          <AutoField className="focus-title" key={`t${p.id}`} value={p.title} placeholder="題名" aria-label="題名" onSave={(title) => set((x) => ({ ...x, title }))} />
+          <AutoField key={`s${p.id}`} value={p.summary} rows={3} placeholder="どんな可能性か" aria-label="どんな可能性か" onSave={(summary) => set((x) => ({ ...x, summary }))} />
         </>
       ) : (
         <>
@@ -454,7 +476,7 @@ export function ProposalPanel({ workspace, runId, proposalId, onOpen, onClose }:
                 </button>
               )}
             </div>
-            {editable ? <textarea key={`${b.id}`} defaultValue={b.text} rows={Math.min(8, Math.max(2, Math.ceil(b.text.length / 40)))} aria-label={b.label} onBlur={(e) => e.target.value !== b.text && setBlock(b.id, { text: e.target.value, origin: 'human' })} /> : <p className="block-text">{b.text}</p>}
+            {editable ? <AutoField value={b.text} rows={Math.min(8, Math.max(2, Math.ceil(b.text.length / 40)))} aria-label={b.label} onSave={(text) => setBlock(b.id, { text, origin: 'human' })} /> : <p className="block-text">{b.text}</p>}
           </div>
         ))}
         {editable && (
@@ -504,7 +526,7 @@ export function ProposalPanel({ workspace, runId, proposalId, onOpen, onClose }:
       <section className="focus-section">
         <h3>最初の一歩</h3>
         {editable ? (
-          <input key={`f${p.id}`} defaultValue={p.firstAction?.text ?? ''} placeholder={`例：${form.minimalStart}`} aria-label="最初の一歩" onBlur={(e) => set((x) => ({ ...x, firstAction: e.target.value.trim() ? { text: e.target.value.trim(), requiredFiles: x.firstAction?.requiredFiles ?? [] } : null }))} />
+          <AutoField key={`f${p.id}`} value={p.firstAction?.text ?? ''} placeholder={`例：${form.minimalStart}`} aria-label="最初の一歩" onSave={(text) => set((x) => ({ ...x, firstAction: text.trim() ? { text: text.trim(), requiredFiles: x.firstAction?.requiredFiles ?? [] } : null }))} />
         ) : (
           <p>{p.firstAction?.text ?? '未確定'}</p>
         )}
@@ -524,7 +546,7 @@ export function ProposalPanel({ workspace, runId, proposalId, onOpen, onClose }:
       <div className="row">
         {p.status === 'accepted' && p.acceptedConceptId ? (
           <button type="button" className="primary" onClick={() => jumpTo(`concept:${p.acceptedConceptId}`)}>
-            構想・創作準備で見る
+            構想を開く
           </button>
         ) : (
           <button type="button" className="primary" onClick={() => void grow()}>

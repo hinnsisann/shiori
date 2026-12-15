@@ -12,11 +12,11 @@ import { ConceptTimeline, History, PackageView } from './FocusConcept';
 const COMMON_FILES = ['SOURCE_MEMORIES.md', 'NEXT_STEPS.md', 'OPEN_QUESTIONS.md'];
 
 /**
- * Rev.2.3 10.3 / 12: a creative concept in the harbor. The form decides which blocks lead, but
+ * Rev.2.3 10.3 / 12: a creative concept in the studio. The form decides which blocks lead, but
  * only blocks with content are shown; more are added by choice. Ready means the chosen first
  * act can start — a name or an ending may stay open.
  */
-export function FocusCreative({ concept, startGo = false, onClose }: { concept: Concept; startGo?: boolean; onClose(): void }) {
+export function FocusCreative({ concept, onClose }: { concept: Concept; onClose(): void }) {
   const repo = useRepo();
   const notify = useNotify();
   const { world, jumpTo, rethink } = useOcean();
@@ -83,11 +83,6 @@ export function FocusCreative({ concept, startGo = false, onClose }: { concept: 
       notify(`${e instanceof Error ? e.message : String(e)}（開始は記録していません）`, 'error');
     }
   };
-  useEffect(() => {
-    if (startGo && started && !files) void build(concept, new Set(concept.creativeLaunch?.fullTextNoteIds ?? [])).then(setFiles);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [startGo, started]);
-
   const branch = async (formId = concept.form) => {
     const child = await repo.createConcept({
       name: `${concept.name}（分岐）`,
@@ -319,7 +314,7 @@ export function FocusCreative({ concept, startGo = false, onClose }: { concept: 
       {readiness.state === 'ready' && (
         <section className="focus-section go-section">
           <p className="small">押すと開始日時を記録し、資料をコピー・ダウンロードできるようにします。外部のアプリは起動しません。</p>
-          <button type="button" className="go-button" onClick={() => void go()} autoFocus={startGo}>
+          <button type="button" className="go-button" onClick={() => void go()}>
             {form.goLabel}
           </button>
         </section>

@@ -3,14 +3,16 @@ import { createPortal } from 'react-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { AUTO_RECIPE, BUILTIN_FORMS, BUILTIN_RECIPES, DIRECTIONS, QUICK_FORMS, QUICK_RECIPES, emptyCraft, formById, noteTitle, uuid } from '@shiori/core';
 import type { CraftRun, CraftState, CreativeDirection, CreativeIngredient, CreativeProposal, Workspace } from '@shiori/core';
+import { describeStorageError } from '@shiori/storage';
 import { useNotify, useRepo, useSettings } from '../app/context';
 import { aiBlocked, cancelCraft, newRun, runCraft, snapshotOf } from '../ai/creative';
 import { useOcean } from './actions';
-import type { Item } from './useWorld';
-import { FormEditor, IngredientSheet, ProposalPanel, RecipeEditor } from './CraftPanels';
+import { AutoField } from './AutoField';
+import { FormEditor, IngredientSheet, ProposalPanel, RecipeEditor, growProposal, openProposals, patchProposal } from './CraftPanels';
 
-/** How many materials show before 「すべて表示」 (03.1: 3–5 at first). */
-const SHOWN_INGREDIENTS = 5;
+/** How many show before 「すべて表示」. */
+const SHOWN_INGREDIENTS = 8;
+const SHOWN_PROPOSALS = 8;
 
 export function ingredientLabel(world: ReturnType<typeof useOcean>['world'], i: CreativeIngredient): string {
   if (i.source.kind === 'text') return i.text ?? '';
@@ -29,11 +31,10 @@ export function ingredientLabel(world: ReturnType<typeof useOcean>['world'], i: 
 export const craftOf = (w: Workspace): CraftState => w.craft ?? emptyCraft();
 
 /**
- * Rev.2.3 03.1 / 04: the bench of a workshop, a surface in its zone. Materials, a way of
- * combining, a form, then what came out — each visible at once and changeable on its own.
+ * Rev.2.3 03.1 / 04: the bench of a workshop, worked on in the studio. Materials and how to
+ * combine them on one side; on the other what came out, always open to write in, with or without AI.
  */
-/** With `item` the bench lies in the world; without it, it is shown in the studio at its own size. */
-export function CraftBench({ item, workspace }: { item?: Item; workspace: Workspace }) {
+export function CraftBench({ workspace }: { workspace: Workspace }) {
   const repo = useRepo();
   const notify = useNotify();
   const settings = useSettings();
@@ -48,7 +49,8 @@ export function CraftBench({ item, workspace }: { item?: Item; workspace: Worksp
   const [sheet, setSheet] = useState(false);
   const [editing, setEditing] = useState<'recipe' | 'form' | null>(null);
   const [directions, setDirections] = useState<CreativeDirection[]>(['deepening', 'combination', 'transformation']);
-  const [shownRun, setShownRun] = useState<string | null>(null);
+  const [allProposals, setAllProposals] = useState(false);
+  const [fresh, setFresh] = useState<string | null>(null);
   const [open, setOpen] = useState<{ runId: string; proposalId: string } | null>(null);
   const [removed, setRemoved] = useState<{ ingredient: CreativeIngredient; index: number } | null>(null);
   // 12.6: one may think first; AI proposals can be kept out of sight.
@@ -61,7 +63,8 @@ export function CraftBench({ item, workspace }: { item?: Item; workspace: Worksp
   const humanOnly = (craft.modeOverride ?? settings.creativeMode) === 'human';
   const needed = recipe.minimumIngredients ?? 1;
   const short = craft.ingredients.length < needed;
-  const run = runs.find((r) => r.id === shownRun) ?? runs.at(-1);
+  // The state of the last time the AI was asked; what people write themselves has none to show.
+  const run = runs.filter((r) => r.directions.length).at(-1);
   const running = runs.some((r) => r.status === 'running' || r.status === 'queued');
 
   const save = async (patch: Partial<CraftState>) => {
@@ -90,12 +93,11 @@ export function CraftBench({ item, workspace }: { item?: Item; workspace: Worksp
     if (missing) notify(`${missing}件の材料はゴミ箱にあるため使いませんでした`);
     const created = newRun(workspace.id, snapshot, directions, 'manual', settings.ai.llmModel);
     await repo.db.craftRuns.put(created);
-    setShownRun(created.id);
     for (const i of snapshot.ingredients) if (i.source.kind === 'memory') await repo.db.creativeEvents.put({ id: uuid(), noteId: i.source.id, kind: 'used', key: created.id, at: created.createdAt });
     runCraft(repo, settings.ai, created.id).catch((e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error'));
   };
 
-  /** CRAFT-13: without AI the person writes the proposal; the same path to the harbor follows. */
+  /** CRAFT-13: without AI the person writes the proposal; the same path to a concept follows. */
   const writeOwn = async () => {
     const { snapshot } = await snapshotOf(repo, craft.ingredients, recipe, form, craft.intent, []);
     const f = form ?? formById(forms, 'free')!;
@@ -122,39 +124,47 @@ export function CraftBench({ item, workspace }: { item?: Item; workspace: Worksp
       createdAt: at,
     };
     const created: CraftRun = { ...newRun(workspace.id, snapshot, [], 'manual', null), proposals: [proposal] };
+    // Set first: the card mounts as soon as the record is stored, and takes the cursor then.
+    setFresh(proposal.id);
     await repo.db.craftRuns.put(created);
-    setShownRun(created.id);
-    setOpen({ runId: created.id, proposalId: proposal.id });
   };
 
   const shown = allIngredients ? craft.ingredients : craft.ingredients.slice(0, SHOWN_INGREDIENTS);
-  const proposals = (run?.proposals ?? []).filter((p) => !p.duplicateOf && p.status !== 'dismissed' && !(hideAi && p.origin === 'ai'));
+  // Everything that came out of this bench stays in sight, whichever time it was made.
+  const every = openProposals(runs);
+  const proposals = every.filter(({ p }) => !(hideAi && p.origin === 'ai'));
   const portal = (node: React.ReactNode) => createPortal(node, document.body);
 
   return (
-    <section className={item ? 'bench ui' : 'bench bench-inline ui'} data-item={item?.id} aria-label={`作業台 ${workspace.name}`} style={item ? { left: item.x - item.w / 2, top: item.y - item.h / 2, width: item.w, height: item.h } : undefined}>
+    <section className="bench bench-inline ui" aria-label={`作業台 ${workspace.name}`}>
       <header className="bench-head">
-        <h3>作業台</h3>
-        <span className="muted small">{blocked ? 'AI なし — 自分で組み合わせて書けます' : humanOnly ? `人間中心：AI（${settings.ai.llmModel}）は「組み合わせる」を押したときだけ` : `AI：${settings.ai.llmModel}`}</span>
-        <select className="bench-mode" aria-label="この作業場での AI の関わり方" value={craft.modeOverride ?? ''} onChange={(e) => void save({ modeOverride: (e.target.value || null) as CraftState['modeOverride'] })}>
-          <option value="">AI の関わり方：全体の設定どおり</option>
-          <option value="human">人間中心（頼んだときだけ）</option>
-          <option value="collaboration">共同創作</option>
-        </select>
+        <h2>作業台：{workspace.name}</h2>
+        <button type="button" className="link small" onClick={() => jumpTo(`workspace:${workspace.id}`, { focus: false })}>
+          思考空間の作業場を見る
+        </button>
+        {!blocked && (
+          <select className="bench-mode" aria-label="この作業場での AI の関わり方" value={craft.modeOverride ?? ''} onChange={(e) => void save({ modeOverride: (e.target.value || null) as CraftState['modeOverride'] })}>
+            <option value="">AI の関わり方：全体の設定どおり</option>
+            <option value="human">人間中心（頼んだときだけ）</option>
+            <option value="collaboration">共同創作</option>
+          </select>
+        )}
       </header>
 
+      <div className="bench-columns">
+      <div className="bench-side">
       <div className="bench-row">
-        <span className="bench-label">材料</span>
+        <h3>1. 材料（{craft.ingredients.length}）</h3>
         <ul className="ingredients">
           {shown.map((i, index) => (
             <li key={i.id} className="ingredient">
               <button type="button" className="link ingredient-name" onClick={() => i.source.kind === 'memory' && i.source.id && jumpTo(`memory:${i.source.id}`, { focus: false })} title="元の記憶へ">
-                {ingredientLabel(world, i).slice(0, 48)}
+                {ingredientLabel(world, i)}
               </button>
-              <label className="check small" title="この材料を必ず使う（使えなかったときは理由が示されます）">
+              {!blocked && <label className="check small" title="この材料を必ず使う（使えなかったときは理由が示されます）">
                 <input type="checkbox" checked={!!i.required} onChange={(e) => void save({ ingredients: craft.ingredients.map((x, k) => (k === index ? { ...x, required: e.target.checked } : x)) })} />
                 必ず
-              </label>
+              </label>}
               <input className="ingredient-roles" aria-label="この材料の役割（自由に。読点で区切る）" placeholder="役割：自由に使う" defaultValue={i.roles.join('、')} key={`${i.id}${i.roles.join()}`} onBlur={(e) => e.target.value !== i.roles.join('、') && setRoles(index, e.target.value)} />
               <button type="button" className="icon-button small" aria-label="材料から外す（元の記憶は消えません）" onClick={() => remove(index)}>
                 ×
@@ -189,7 +199,7 @@ export function CraftBench({ item, workspace }: { item?: Item; workspace: Worksp
       </div>
 
       <div className="bench-row">
-        <span className="bench-label">組み合わせ方</span>
+        <h3>2. 組み合わせ方</h3>
         <div className="choices" role="radiogroup" aria-label="組み合わせ方（思考レシピ）">
           {recipes
             .filter((r) => moreRecipes || QUICK_RECIPES.includes(r.id) || r.id === recipe.id)
@@ -212,7 +222,7 @@ export function CraftBench({ item, workspace }: { item?: Item; workspace: Worksp
       </div>
 
       <div className="bench-row">
-        <span className="bench-label">どんな形に？</span>
+        <h3>3. どんな形に？</h3>
         <div className="choices" role="radiogroup" aria-label="創作の形式">
           <button type="button" role="radio" aria-checked={!form} className={!form ? 'chosen' : ''} onClick={() => void save({ formId: null })}>
             おまかせ
@@ -236,61 +246,54 @@ export function CraftBench({ item, workspace }: { item?: Item; workspace: Worksp
         <input className="bench-intent" aria-label="こうしたい（任意）" placeholder="こうしたい（任意）：例「感情を風景に変える」「SF にしない」" defaultValue={craft.intent} key={`intent${workspace.rev}`} onBlur={(e) => e.target.value !== craft.intent && void save({ intent: e.target.value })} />
       </div>
 
-      <div className="bench-row bench-actions">
-        {DIRECTIONS.map(([d, name, hint]) => (
-          <label key={d} className="check small" title={hint}>
-            <input type="checkbox" checked={directions.includes(d)} onChange={(e) => setDirections(e.target.checked ? [...directions, d] : directions.filter((x) => x !== d))} /> {name}
-          </label>
-        ))}
-        <button type="button" className="primary" disabled={!!blocked || !directions.length || !craft.ingredients.length || short || running} onClick={() => void combine()} title={blocked ?? undefined}>
-          組み合わせる
-        </button>
-        <button type="button" onClick={() => void writeOwn()}>
-          自分で書く
-        </button>
-        {blocked && <span className="muted small">{blocked}</span>}
+      {blocked ? (
+        <p className="muted small">組み合わせ方と形は考えるための手がかりです。右の「生まれた可能性」に自分で書けます。AI に案を出してもらうには：{blocked}</p>
+      ) : (
+        <div className="bench-row bench-actions">
+          <h3>4. AI に案を出してもらう</h3>
+          {DIRECTIONS.map(([d, name, hint]) => (
+            <label key={d} className="check small" title={hint}>
+              <input type="checkbox" checked={directions.includes(d)} onChange={(e) => setDirections(e.target.checked ? [...directions, d] : directions.filter((x) => x !== d))} /> {name}
+            </label>
+          ))}
+          <button type="button" className="primary" disabled={!directions.length || !craft.ingredients.length || short || running} onClick={() => void combine()}>
+            組み合わせる
+          </button>
+          <span className="muted small">{humanOnly ? `${settings.ai.llmModel}・このボタンを押したときだけ使います` : settings.ai.llmModel}</span>
+        </div>
+      )}
       </div>
 
       <div className="bench-results" aria-live="polite">
-        <div className="row small">
-          <span className="bench-label">生まれた可能性</span>
-          {runs.length > 1 && (
-            <select aria-label="前の結果" value={run?.id} onChange={(e) => setShownRun(e.target.value)}>
-              {[...runs].reverse().map((r) => (
-                <option key={r.id} value={r.id}>
-                  {new Date(r.createdAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}・{r.input.recipe.name}・{r.input.form?.name ?? 'おまかせ'}
-                </option>
-              ))}
-            </select>
-          )}
-          {run?.proposals.some((p) => p.origin === 'ai') && (
+        <div className="bench-results-head">
+          <h3>生まれた可能性（{proposals.length}）</h3>
+          <button type="button" className="primary" onClick={() => void writeOwn().catch((e: unknown) => notify(describeStorageError(e), 'error'))}>
+            ＋ 可能性を書く
+          </button>
+          {every.some(({ p }) => p.origin === 'ai') && (
             <button type="button" className="link small" onClick={() => setHideAi(!hideAi)} aria-pressed={hideAi}>
               {hideAi ? 'AI の案を表示' : 'AI の案を隠す'}
             </button>
           )}
           {run && (run.status === 'running' || run.status === 'queued') && (
             <button type="button" className="link small" onClick={() => void cancelCraft(repo, run.id)}>
-              やめる
+              AI の生成をやめる
             </button>
           )}
         </div>
         {run && <RunStatusLine run={run} onRetry={(d) => runCraft(repo, settings.ai, run.id, [d]).catch((e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error'))} />}
+        {!proposals.length && <p className="muted">材料を眺めて思いついたことを「＋ 可能性を書く」で残せます。いくつでも並べられ、書いたものはそのまま保存されます。</p>}
         <div className="proposals">
-          {proposals.slice(0, 3).map((p) => (
-            <ProposalCard key={p.id} p={p} run={run!} onOpen={() => setOpen({ runId: run!.id, proposalId: p.id })} />
+          {(allProposals ? proposals : proposals.slice(0, SHOWN_PROPOSALS)).map(({ p, run: r }) => (
+            <ProposalCard key={p.id} p={p} run={r} workspaceId={workspace.id} autoFocus={p.id === fresh} onOpen={() => setOpen({ runId: r.id, proposalId: p.id })} />
           ))}
-          {!run && <p className="muted small">材料を選び、組み合わせ方と形を決めて「組み合わせる」。AI を使わずに「自分で書く」こともできます。</p>}
         </div>
-        {proposals.length > 3 && (
-          <p className="small">
-            ほかに{proposals.length - 3}件：
-            {proposals.slice(3).map((p) => (
-              <button key={p.id} type="button" className="link small" onClick={() => setOpen({ runId: run!.id, proposalId: p.id })}>
-                {p.title || '（無題）'}
-              </button>
-            ))}
-          </p>
+        {proposals.length > SHOWN_PROPOSALS && (
+          <button type="button" className="link small" onClick={() => setAllProposals(!allProposals)}>
+            {allProposals ? '少なく表示' : `すべて表示（${proposals.length}）`}
+          </button>
         )}
+      </div>
       </div>
 
       {sheet && portal(<IngredientSheet workspace={workspace} onClose={() => setSheet(false)} />)}
@@ -326,27 +329,62 @@ function RunStatusLine({ run, onRetry }: { run: CraftRun; onRetry(d: CreativeDir
   );
 }
 
-function ProposalCard({ p, run, onOpen }: { p: CreativeProposal; run: CraftRun; onOpen(): void }) {
-  const { world } = useOcean();
+/** One possibility. The person's own is written right here; an AI one is read, and edited as a branch. */
+function ProposalCard({ p, run, workspaceId, autoFocus, onOpen }: { p: CreativeProposal; run: CraftRun; workspaceId: string; autoFocus: boolean; onOpen(): void }) {
+  const repo = useRepo();
+  const notify = useNotify();
+  const { world, jumpTo } = useOcean();
   const direction = DIRECTIONS.find(([k]) => k === p.direction)?.[1];
   const formName = BUILTIN_FORMS.find((f) => f.id === p.form)?.name ?? run.input.form?.name ?? p.form;
+  const own = p.origin === 'human' && p.status !== 'accepted';
+  const set = (change: Partial<CreativeProposal>) => void patchProposal(repo, run.id, p.id, (x) => ({ ...x, ...change })).catch((e: unknown) => notify(describeStorageError(e), 'error'));
   const uses = p.ingredientUses.slice(0, 3).map((u) => {
     const i = run.input.ingredients.find((x) => x.id === u.ingredientId);
-    return `${i ? ingredientLabel(world, i).slice(0, 14) : '？'}＝${u.role}`;
+    return i ? ingredientLabel(world, i).slice(0, 14) : '？';
   });
+  const grow = async () => {
+    const concept = await growProposal(repo, run.id, p.id, workspaceId);
+    if (!concept) return notify('題名か、どんな可能性かを一行書いてから育ててください', 'error');
+    notify(`「${concept.name}」を構想スタジオの「進めている構想」に加えました`);
+  };
   return (
     <article className={`proposal${p.status === 'accepted' ? ' accepted' : ''}`} aria-label={p.title || '無題の案'}>
+      {own ? (
+        <>
+          <AutoField className="proposal-title" value={p.title} placeholder="題名（あとからでも）" aria-label="題名" autoFocus={autoFocus} onSave={(title) => set({ title })} />
+          <AutoField className="proposal-text" value={p.summary} rows={3} placeholder="どんな可能性か" aria-label="どんな可能性か" onSave={(summary) => set({ summary })} />
+        </>
+      ) : (
+        <>
+          <h4>{p.title || '（無題）'}</h4>
+          <p className="proposal-core">{p.summary || 'まだ書かれていません'}</p>
+        </>
+      )}
       <p className="proposal-meta">
         {direction ?? '自分の案'}・{formName}
         {p.origin === 'ai' ? '・AIの案' : ''}
         {p.status === 'stale' ? '・材料が更新されています' : p.status === 'accepted' ? '・育成中' : p.status === 'paused' ? '・保留' : ''}
+        {!!uses.length && `・材料：${uses.join(' / ')}`}
       </p>
-      <h4>{p.title || '（無題）'}</h4>
-      <p className="proposal-core">{p.summary || 'まだ書かれていません'}</p>
-      {!!uses.length && <p className="proposal-uses">材料：{uses.join(' / ')}</p>}
-      <button type="button" onClick={onOpen}>
-        {p.status === 'accepted' ? '開く' : '詳しく見る・育てる'}
-      </button>
+      <div className="row">
+        {p.status === 'accepted' && p.acceptedConceptId ? (
+          <button type="button" onClick={() => jumpTo(`concept:${p.acceptedConceptId}`)}>
+            構想を開く
+          </button>
+        ) : (
+          <button type="button" onClick={() => void grow().catch((e: unknown) => notify(describeStorageError(e), 'error'))}>
+            構想として育てる
+          </button>
+        )}
+        <button type="button" className="link small" onClick={onOpen}>
+          詳しく
+        </button>
+        {own && (
+          <button type="button" className="link small" onClick={() => (set({ status: 'dismissed' }), notify('可能性を外しました', 'info', { label: '元に戻す', run: () => set({ status: 'proposal' }) }))}>
+            外す
+          </button>
+        )}
+      </div>
     </article>
   );
 }

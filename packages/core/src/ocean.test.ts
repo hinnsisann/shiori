@@ -6,6 +6,8 @@ import {
   findFreeSpot,
   fitCamera,
   nodeSize,
+  resizeInPlace,
+  untangle,
   overlaps,
   panBy,
   placeMissing,
@@ -25,7 +27,7 @@ function note(id: string, createdAt: string, body = 'メモ'): Note {
   return { id, schemaVersion: 1, createdAt, updatedAt: createdAt, rev: `r-${id}`, lamport: 1, body, titleOverride: null, summaryOverride: null, categoryIds: [], attachmentIds: [], createdTimeZone: 'Asia/Tokyo', deletedAt: null, demo: false };
 }
 
-const emptyInput = { attachmentsByNote: new Map(), relations: [] as Relation[], concepts: [], workspaces: [] as Workspace[], nodesByWorkspace: new Map<string, WorkspaceNode[]>() };
+const emptyInput = { attachmentsByNote: new Map(), relations: [] as Relation[], workspaces: [] as Workspace[], nodesByWorkspace: new Map<string, WorkspaceNode[]>() };
 
 describe('camera (T06)', () => {
   const cam: Camera = { cx: 123.25, cy: -40.5, z: 0.37 };
@@ -160,5 +162,26 @@ describe('relatedAnchor (Rev.2.1 07.2–07.3)', () => {
   it('gives no anchor when nothing is close enough, so the view is used instead', () => {
     expect(relatedAnchor('まったく別の話題。', others)).toBeNull();
     expect(relatedAnchor('', others)).toBeNull();
+  });
+});
+
+describe('a note that changes size', () => {
+  const old = { id: 'n', x: 100, y: 50, w: 200, h: 100 };
+  it('keeps its top-left corner, or another corner when that covers a neighbour', () => {
+    expect(resizeInPlace(old, { w: 300, h: 400 }, new SpatialGrid([old]))).toEqual({ x: 150, y: 200 });
+    const below = { id: 'b', x: 100, y: 300, w: 400, h: 100 };
+    const p = resizeInPlace(old, { w: 200, h: 400 }, new SpatialGrid([old, below]));
+    expect(p).toEqual({ x: 100, y: -100 });
+    expect(resizeInPlace(old, { w: 200, h: 100 }, new SpatialGrid([old, { ...old, id: 'same' }]))).toEqual({ x: 100, y: 50 });
+  });
+
+  it('moves only notes that overlap, and only when asked', () => {
+    const big = { id: 'big', x: 0, y: 0, w: 400, h: 400 };
+    const small = { id: 'small', x: 100, y: 100, w: 200, h: 100 };
+    const far = { id: 'far', x: 2000, y: 0, w: 200, h: 100 };
+    const moves = untangle([small, big, far], []);
+    expect(moves.map((m) => m.id)).toEqual(['small']);
+    expect(overlaps(rectBounds({ ...small, ...moves[0] }), rectBounds(big))).toBe(false);
+    expect(untangle([big, far], [])).toEqual([]);
   });
 });

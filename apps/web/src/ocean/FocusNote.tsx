@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Bookmark, BookmarkCheck, Ellipsis, Link2, Plus, Trash2, X } from 'lucide-react';
+import { ALargeSmall, Ellipsis, Link2, Plus, Trash2, X } from 'lucide-react';
 import { RELATION_LABELS, RELATION_TYPES, formatDate, noteTitle, relationKind, neighbours } from '@shiori/core';
-import type { AiCandidate, Change, Note, RelationKind } from '@shiori/core';
+import type { AiCandidate, Change, Note, RelationKind, TextSize } from '@shiori/core';
 import { describeStorageError } from '@shiori/storage';
 import { AttachmentView, NotePicker, RichText } from '../app/components';
 import { useNotify, useRepo, useSettings } from '../app/context';
 import { requestPersistence } from '../app/useDraft';
 import { noteFollowUp } from '../app/recall';
 import { useOcean } from './actions';
+import { MarkButton } from './Bookmarks';
 import { NoteGroups } from './Groups';
+import { textClass } from './sticky';
 
 type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error';
 
@@ -415,12 +417,48 @@ function AroundThen({ note }: { note: Note }) {
 
 type Extra = 'history' | 'title' | 'revisit' | 'around' | 'connect' | 'questions' | null;
 
+const TEXT_SIZES: [TextSize, string][] = [
+  ['normal', '標準'],
+  ['large', '大'],
+  ['xlarge', '特大'],
+];
+
+/** Larger or bolder text for this note, here and on its sticky; the words themselves stay plain. */
+function TextStyle({ note }: { note: Note }) {
+  const repo = useRepo();
+  const notify = useNotify();
+  const [open, setOpen] = useState(false);
+  const size = note.textSize ?? 'normal';
+  const set = (patch: Pick<Partial<Note>, 'textSize' | 'textBold'>) => void repo.updateNote(note.id, patch).catch((e) => notify(describeStorageError(e), 'error'));
+  return (
+    <span className="menu-anchor">
+      <button type="button" className="icon-button" onClick={() => setOpen(!open)} aria-expanded={open} aria-label="文字の大きさと太さ" title="文字の大きさと太さ">
+        <ALargeSmall size={20} />
+      </button>
+      {open && (
+        <div className="menu" onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), setOpen(false))}>
+          <span className="menu-row" role="group" aria-label="文字の大きさ">
+            {TEXT_SIZES.map(([key, name]) => (
+              <button key={key} type="button" className={size === key ? 'chosen' : ''} aria-pressed={size === key} onClick={() => set({ textSize: key })}>
+                {name}
+              </button>
+            ))}
+            <button type="button" className={note.textBold ? 'chosen' : ''} aria-pressed={!!note.textBold} onClick={() => set({ textBold: !note.textBold })}>
+              <strong>太字</strong>
+            </button>
+          </span>
+        </div>
+      )}
+    </span>
+  );
+}
+
 /** `itemId` is what was opened: the memory itself, or a reference card to it in a workshop. */
 export function FocusNote({ note, itemId, onClose }: { note: Note; itemId?: string; onClose(): void }) {
   const repo = useRepo();
   const notify = useNotify();
   const settings = useSettings();
-  const { world, connect, startLink, thinkHere, addToWorkspace, growConcept, openBench, sendToStudio, showInCalendar, setStickySize } = useOcean();
+  const { world, connect, startLink, thinkHere, addToWorkspace, growConcept, openBench, sendToStudio, showInCalendar } = useOcean();
   // 04.2: the workshop in use is the last one visited; without one, a new workshop is started.
   const current = settings.lastWorkspaceId ? world.workspaces.get(settings.lastWorkspaceId) : undefined;
   const editor = useNoteEditor(note);
@@ -482,9 +520,8 @@ export function FocusNote({ note, itemId, onClose }: { note: Note; itemId?: stri
         </time>
         <SaveStatus state={editor.state} text={editor.body} onRetry={() => void editor.commit().catch((e) => notify(describeStorageError(e), 'error'))} />
         <span className="focus-tools">
-          <button type="button" className="icon-button" onClick={() => void repo.toggleBookmark('note', note.id)} aria-pressed={!!bookmark} aria-label={bookmark ? '栞を外す' : '栞を挟む'} title={bookmark ? '栞を外す' : '栞を挟む'}>
-            {bookmark ? <BookmarkCheck size={18} /> : <Bookmark size={18} />}
-          </button>
+          <MarkButton note={note} onRevisit={() => setExtra('revisit')} />
+          <TextStyle note={note} />
           <button type="button" className="icon-button" onClick={() => setExtra(extra === 'connect' ? null : 'connect')} aria-expanded={extra === 'connect'} aria-label="ほかの記憶とつなげる" title="つなげる">
             <Link2 size={18} />
           </button>
@@ -500,11 +537,6 @@ export function FocusNote({ note, itemId, onClose }: { note: Note; itemId?: stri
                 <button type="button" role="menuitem" onClick={() => (setMenu(false), setExtra('title'))}>
                   表示名を変える
                 </button>
-                {bookmark && (
-                  <button type="button" role="menuitem" onClick={() => (setMenu(false), setExtra('revisit'))}>
-                    再会日を決める
-                  </button>
-                )}
                 <button type="button" role="menuitem" onClick={() => (setMenu(false), setExtra('around'))}>
                   同じ頃の記憶
                 </button>
@@ -530,14 +562,6 @@ export function FocusNote({ note, itemId, onClose }: { note: Note; itemId?: stri
                 <button type="button" role="menuitem" onClick={() => (setMenu(false), showInCalendar(note.id))}>
                   カレンダーでこの日を見る
                 </button>
-                <span className="menu-row" role="group" aria-label="付箋の大きさ">
-                  付箋の大きさ：
-                  {(['small', 'normal', 'large'] as const).map((s) => (
-                    <button key={s} type="button" role="menuitem" onClick={() => run(() => setStickySize(note.id, s))}>
-                      {{ small: '小', normal: '標準', large: '大' }[s]}
-                    </button>
-                  ))}
-                </span>
                 {[...world.workspaces.values()].map((w) => (
                   <button key={w.id} type="button" role="menuitem" onClick={() => run(() => addToWorkspace(w.id, [note.id]).then((n) => notify(n ? `作業場「${w.name}」に参照を置きました` : 'すでに置かれています')))}>
                     作業場「{w.name}」に置く
@@ -588,7 +612,7 @@ export function FocusNote({ note, itemId, onClose }: { note: Note; itemId?: stri
 
       <textarea
         ref={bodyField}
-        className="focus-body"
+        className={`focus-body${textClass(note)}`}
         value={editor.body}
         aria-label="本文"
         placeholder="本文"

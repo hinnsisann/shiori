@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Copy, Download, GitBranch, PencilRuler, X } from 'lucide-react';
 import { CONCEPT_SECTIONS, CONCEPT_STATE_LABEL, EXPORT_DOMAINS, buildConceptFiles, combineMarkdown, conceptFingerprint, conceptReadiness, formatDate, noteTitle, safeFileName, withManifest, zipFiles } from '@shiori/core';
@@ -171,7 +171,7 @@ function Prepare({ concept }: { concept: Concept }) {
 }
 
 /** 09.4: GO is the user's own start. It records the moment and hands over what was prepared. */
-function Go({ concept, startGo }: { concept: Concept; startGo: boolean }) {
+function Go({ concept }: { concept: Concept }) {
   const repo = useRepo();
   const { build } = usePackage(concept);
   const [files, setFiles] = useState<ExportFile[] | null>(null);
@@ -186,11 +186,6 @@ function Go({ concept, startGo }: { concept: Concept; startGo: boolean }) {
     await repo.put('concept', { ...fresh, status: 'started', startedAt: new Date().toISOString() });
     await open();
   };
-  useEffect(() => {
-    if (startGo && started) void open();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [startGo, started]);
-
   const step = concept.sections.nextActions?.trim();
   return (
     <section className="focus-section go-section">
@@ -211,7 +206,7 @@ function Go({ concept, startGo }: { concept: Concept; startGo: boolean }) {
       ) : (
         <>
           <p className="small">GO を押すと開始日時を記録し、準備した資料をコピー・ダウンロードできる状態にします。</p>
-          <button type="button" className="go-button" onClick={() => void go()} autoFocus={startGo}>
+          <button type="button" className="go-button" onClick={() => void go()}>
             GO
           </button>
         </>
@@ -244,11 +239,11 @@ export function History({ concept }: { concept: Concept }) {
 }
 
 /**
- * Rev.2.2 08.6: a concept in the launch harbor, read and edited in the same place, in the order
+ * Rev.2.2 08.6: a concept in the studio, read and edited in the same place, in the order
  * of what it would make real, why, from what, how, what is missing, how to test it, the first
  * step, the prepared files and GO. Where it stands is worked out, never a made-up percentage.
  */
-export function FocusConcept({ concept, startGo = false, onClose }: { concept: Concept; startGo?: boolean; onClose(): void }) {
+export function FocusConcept({ concept, onClose }: { concept: Concept; onClose(): void }) {
   const repo = useRepo();
   const notify = useNotify();
   const { world, jumpTo, rethink } = useOcean();
@@ -381,7 +376,7 @@ export function FocusConcept({ concept, startGo = false, onClose }: { concept: C
       )}
 
       {!proposal && readiness.state !== 'started' && <Prepare concept={concept} />}
-      {(readiness.state === 'ready' || readiness.state === 'started') && <Go concept={concept} startGo={startGo} />}
+      {(readiness.state === 'ready' || readiness.state === 'started') && <Go concept={concept} />}
 
       <button type="button" className="link" onClick={() => setMore(!more)} aria-expanded={more}>
         {more ? '詳しい項目を閉じる' : '詳しい項目を開く'}

@@ -13,6 +13,7 @@ import type {
   AnyEntity,
   Attachment,
   Bookmark,
+  BookmarkColor,
   Change,
   Concept,
   DraftFile,
@@ -305,7 +306,7 @@ export class Repo extends EventTarget {
     return (await this.db.notes.get(noteId))!;
   }
 
-  async updateNote(id: string, patch: Partial<Pick<Note, 'body' | 'titleOverride' | 'summaryOverride' | 'categoryIds' | 'deletedAt'>>): Promise<void> {
+  async updateNote(id: string, patch: Partial<Pick<Note, 'body' | 'titleOverride' | 'summaryOverride' | 'categoryIds' | 'deletedAt' | 'textSize' | 'textBold'>>): Promise<void> {
     const note = await this.db.notes.get(id);
     if (!note) throw new StorageError('メモが見つかりません。');
     await this.put('note', { ...note, ...patch });
@@ -398,6 +399,12 @@ export class Repo extends EventTarget {
     const existing = await this.db.bookmarks.where('targetId').equals(targetId).first();
     if (existing) await this.remove('bookmark', existing.id);
     else await this.put('bookmark', draftEntity<Bookmark>({ targetType, targetId, revisitAt: null }));
+  }
+
+  /** Puts the 栞 in if there is none yet, in this colour. */
+  async setBookmarkColor(targetId: string, color: BookmarkColor): Promise<void> {
+    const existing = await this.db.bookmarks.where('targetId').equals(targetId).first();
+    await this.put('bookmark', existing ? { ...existing, color } : draftEntity<Bookmark>({ targetType: 'note', targetId, revisitAt: null, color }));
   }
 
   async setRevisit(targetType: Bookmark['targetType'], targetId: string, revisitAt: string | null): Promise<void> {

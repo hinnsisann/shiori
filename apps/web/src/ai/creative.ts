@@ -216,7 +216,7 @@ async function event(repo: Repo, e: Omit<CreativeEvent, 'id' | 'at'>) {
   await repo.db.creativeEvents.put({ ...e, id: uuid(), at: new Date().toISOString() });
 }
 
-/** Unread AI proposals in the harbor: not opened, not decided. */
+/** Unread AI proposals in the studio: not opened, not decided. */
 export async function unreadProposals(repo: Repo): Promise<Concept[]> {
   const opened = new Set((await repo.db.creativeEvents.where('kind').equals('opened').toArray()).map((e) => e.key));
   return (await repo.db.concepts.toArray()).filter((c) => !c.deletedAt && c.status === 'candidate' && c.origin === 'ai' && !!c.form && !opened.has(c.id));
@@ -288,7 +288,7 @@ export async function discoverOnce(repo: Repo, settings: Settings, sessionCount:
   for (let waited = 0; isBusy() && waited < 10 * 60_000; waited += 2000) await new Promise((r) => setTimeout(r, 2000));
   const concept = await adoptProposal(repo, run.id, proposal.id, 'candidate');
   for (const id of chosen.ids) await event(repo, { noteId: id, kind: 'used', key: run.id });
-  return { kind: 'proposed', message: `「${proposal.title}」を構想・創作準備に置きました`, conceptId: concept?.id };
+  return { kind: 'proposed', message: `「${proposal.title}」を構想スタジオに置きました`, conceptId: concept?.id };
 }
 
 /**
