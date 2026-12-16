@@ -8,7 +8,8 @@ import { bigrams, jaccard } from './ai';
  * position. Positions are chosen once and only change when the user drags.
  */
 /** 'concept' and 'harbor' remain only in rows stored before concepts moved to the studio; they are not shown. */
-export type PlacementTarget = 'memory' | 'concept' | 'workspace' | 'harbor' | 'bench';
+export const PLACEMENT_TARGETS = ['memory', 'concept', 'workspace', 'harbor', 'bench'] as const;
+export type PlacementTarget = (typeof PLACEMENT_TARGETS)[number];
 
 /** What a node shows, which decides its base size and far-view mark. */
 export type NodeVariant = 'text' | 'long' | 'image' | 'audio' | 'file' | 'concept' | 'workspace' | 'workshop' | 'harbor' | 'bench';

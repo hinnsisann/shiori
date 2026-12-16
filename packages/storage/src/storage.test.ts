@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Repo, draftEntity } from './repo';
+import { PLACEMENT_TARGETS } from '@shiori/core';
 import type { Workspace, WorkspaceEdge, WorkspaceNode } from '@shiori/core';
 import { attachmentHashes, exportBackup, importBackup } from './backup';
 import { strToU8, zipSync } from 'fflate';
@@ -375,6 +376,14 @@ describe('restoring into an empty space', () => {
     };
     await importBackup(to, await exportBackup(from));
     expect(before).toBe(1234);
+  });
+
+  it('accepts everything that can have a position, a bench included', async () => {
+    const from = await openRepo();
+    const at = { x: 10, y: 20, w: 300, h: 200, variant: 'bench' as const, userMoved: true, updatedAt: '2026-01-01T00:00:00.000Z' };
+    await from.db.placements.bulkPut(PLACEMENT_TARGETS.map((targetType) => ({ ...at, id: `${targetType}:a`, targetType, targetId: 'a' })));
+    const to = await openRepo();
+    expect((await importBackup(to, await exportBackup(from))).placementsAdded).toBe(PLACEMENT_TARGETS.length);
   });
 
   it('reports no conflict for edits that two devices made one after the other', async () => {

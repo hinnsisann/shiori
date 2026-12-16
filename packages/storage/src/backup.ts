@@ -1,5 +1,5 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
-import { ENTITY_TYPES, SCHEMA_VERSION, isCoord, sha256Hex } from '@shiori/core';
+import { ENTITY_TYPES, PLACEMENT_TARGETS, SCHEMA_VERSION, isCoord, sha256Hex } from '@shiori/core';
 import type { Change, Draft, Placement, Settings } from '@shiori/core';
 import { TABLE_OF } from './db';
 import { StorageError, type Repo } from './repo';
@@ -95,7 +95,7 @@ export interface ImportResult {
   placementsAdded: number;
 }
 
-const TARGETS = new Set(['memory', 'concept', 'workspace']);
+const TARGETS = new Set<string>(PLACEMENT_TARGETS);
 
 function isPlacement(value: unknown): value is Placement {
   const p = value as Placement;
