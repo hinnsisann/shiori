@@ -3,7 +3,7 @@
 個人の外部記憶・思考空間（Thought Ocean）。PC では境界のない一枚のワールドに記憶を置き、手やローカル AI の候補で結び、構想として持ち出す。
 PC ブラウザ版と iPhone ブラウザ版（記録・検索・閲覧のみ）。データは各端末の IndexedDB にだけ保存され、端末間はサーバーを介さず WebRTC で直接同期する。
 
-公開URL: https://hinnsisann.github.io/shiori/
+公開URL: https://hinnsisann.github.io/shiori/ ／ Windows アプリ: https://github.com/hinnsisann/shiori/releases
 
 使い方: [docs/TUTORIAL.md](docs/TUTORIAL.md) ／ 仕様: [docs/SPEC.md](docs/SPEC.md) ／ 進捗: [docs/PROGRESS.md](docs/PROGRESS.md) ／ 判断: [docs/DECISIONS.md](docs/DECISIONS.md) ／ 試験: [docs/TEST_REPORT.md](docs/TEST_REPORT.md)
 
@@ -40,6 +40,8 @@ npm run app --workspace @shiori/desktop
 ```
 
 インストーラーは `apps/desktop/target/release/bundle/nsis/` にできる。画面は `apps/web` と同じもの。Rust 側は通知領域、自動バックアップのファイル、Ollama への中継を受け持つ。試験では環境変数 `SHIORI_BACKUP_DIR` でバックアップ先を変えられる。
+
+公開するときは `apps/desktop/Cargo.toml` の `version` を上げ、同じ番号のタグ（例 `v2.0.1`）を push する。[desktop.yml](.github/workflows/desktop.yml) がビルドして Releases に置く。
 
 ## GitHub Pages への公開
 

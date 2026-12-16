@@ -1,0 +1,52 @@
+name: Release the Windows app
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: The tag names the version being built
+        run: tr -d '\r' < apps/desktop/Cargo.toml | grep -x "version = \"${GITHUB_REF_NAME#v}\""
+      - run: npm ci
+      - run: npm run app --workspace @shiori/desktop
+      - run: cargo test --locked
+        working-directory: apps/desktop
+      - name: Install it and see that it stays in the tray
+        shell: pwsh
+        run: |
+          $setup = Get-Item apps/desktop/target/release/bundle/nsis/*-setup.exe
+          Start-Process $setup -ArgumentList '/S' -Wait
+          $app = Start-Process "$env:LOCALAPPDATA\ShiOri\shiori.exe" -ArgumentList '--tray' -PassThru
+          Start-Sleep 10
+          if ($app.HasExited) { throw "ended with $($app.ExitCode)" }
+          Stop-Process $app
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'NOTES'
+          ShiOri の Windows アプリです。下の `-setup.exe` を開くとインストールできます。
+
+          - ×で閉じると通知領域に小さく残り、アイコンからすぐ開けます。終了はアイコンの右クリックから。
+          - 記憶はこの PC の中だけに保存し、ホームフォルダーの `ShiOri\backup` に自動でバックアップします。
+          - ブラウザ版の記憶とは別です。ブラウザ版の「設定」→「バックアップを保存」でできた ZIP を、最初の画面で読み込めます。スマホとは接続し直してください。
+          - 署名がないため、Windows の警告が出ることがあります。このページから入手したものか確かめてから「詳細情報」→「実行」を選んでください。
+          - 自動更新はありません。
+
+          対象：Windows 10 / 11（64 ビット）。動作を確認したのは Windows 11 の 1 台だけです。
+          NOTES
+          gh release create "$GITHUB_REF_NAME" apps/desktop/target/release/bundle/nsis/*-setup.exe --title "ShiOri ${GITHUB_REF_NAME#v}（Windows）" --notes-file notes.md --verify-tag
