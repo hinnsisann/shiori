@@ -7,6 +7,7 @@ import { describeStorageError } from '@shiori/storage';
 import { AttachmentView, NotePicker, RichText } from '../app/components';
 import { useNotify, useRepo, useSettings } from '../app/context';
 import { requestPersistence } from '../app/useDraft';
+import { useSaveOnLeave } from '../app/leaving';
 import { noteFollowUp } from '../app/recall';
 import { useOcean } from './actions';
 import { MarkButton } from './Bookmarks';
@@ -72,17 +73,14 @@ function useNoteEditor(note: Note) {
   };
 
   // Flush before leaving: closing the panel, switching notes, hiding the tab.
-  useEffect(() => {
-    const flush = () => document.visibilityState === 'hidden' && void commit().catch(() => {});
-    document.addEventListener('visibilitychange', flush);
-    window.addEventListener('pagehide', flush);
-    return () => {
-      document.removeEventListener('visibilitychange', flush);
-      window.removeEventListener('pagehide', flush);
+  useSaveOnLeave(commit);
+  useEffect(
+    () => () => {
       clearTimeout(draftTimer.current);
       void commit().catch(() => {});
-    };
-  }, [commit]);
+    },
+    [commit],
+  );
 
   // A remote revision arriving while the field is untouched replaces what is shown.
   useEffect(() => {

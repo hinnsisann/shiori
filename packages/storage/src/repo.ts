@@ -198,8 +198,11 @@ export class Repo extends EventTarget {
    * - concurrent versions resolve the same way on every device: a surviving edit
    *   beats a deletion, otherwise the higher (lamport, rev) wins. The losing
    *   version is kept in the change log and listed as a conflict, never dropped.
+   * Every change comes after the one it was built on (its lamport is higher), so edits that
+   * went back and forth between devices are not taken for concurrent ones.
    */
-  async applyRemote(changes: Change[]): Promise<number> {
+  async applyRemote(incoming: Change[]): Promise<number> {
+    const changes = [...incoming].sort((a, b) => a.lamport - b.lamport);
     const db = this.db;
     let applied = 0;
     await db.transaction('rw', [...this.entityTables(), db.changes, db.tombstones, db.conflicts], async () => {

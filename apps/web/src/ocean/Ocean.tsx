@@ -1675,25 +1675,24 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
   }, [escape, undo, notify, store, goHome, fitAll, openComposer, goWorkshops]);
 
   // Keeps the composer pinned to the spot it was opened at.
-  useEffect(() => {
-    if (!composer) return;
-    const pin = () => {
-      const el = composerBox.current;
-      if (!el) return;
-      const p = toScreen(store.cam, store.size, composer.at.x, composer.at.y);
-      let left = p.x - el.offsetWidth / 2;
-      let top = p.y - el.offsetHeight / 2;
-      // While in use it stays reachable on screen; left idle and empty it lies in the world like anything else.
-      const inUse = el.contains(document.activeElement) || !!el.querySelector('textarea')?.value;
-      if (inUse) {
-        left = Math.max(12, Math.min(store.size.width - el.offsetWidth - 12, left));
-        top = Math.max(56, Math.min(store.size.height - el.offsetHeight - 72, top));
-      }
-      el.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
-    };
-    pin();
-    return store.subscribe(pin);
+  const pinComposer = useCallback(() => {
+    const el = composerBox.current;
+    if (!el || !composer) return;
+    const p = toScreen(store.cam, store.size, composer.at.x, composer.at.y);
+    let left = p.x - el.offsetWidth / 2;
+    let top = p.y - el.offsetHeight / 2;
+    // While in use it stays reachable on screen; left idle and empty it lies in the world like anything else.
+    const inUse = el.contains(document.activeElement) || !!el.querySelector('textarea')?.value;
+    if (inUse) {
+      left = Math.max(12, Math.min(store.size.width - el.offsetWidth - 12, left));
+      top = Math.max(56, Math.min(store.size.height - el.offsetHeight - 72, top));
+    }
+    el.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
   }, [composer, store]);
+  useEffect(() => {
+    pinComposer();
+    return store.subscribe(pinComposer);
+  }, [pinComposer, store]);
 
   // ---- render ----------------------------------------------------------------------
 
@@ -2018,7 +2017,7 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
         )}
         {view === 'space' && composer && (!focusId || composer.mode === 'near' || composer.workspaceId) && (
           <div ref={composerBox} className="composer-box ui">
-            <Composer key={`${composer.at.x},${composer.at.y}`} autoFocus={composer.autoFocus} onSaved={(note) => void saved(note, composer).catch((e) => notify(describeStorageError(e), 'error'))} onClose={() => setComposer(null)} />
+            <Composer key={`${composer.at.x},${composer.at.y}`} autoFocus={composer.autoFocus} onLoaded={pinComposer} onSaved={(note) => void saved(note, composer).catch((e) => notify(describeStorageError(e), 'error'))} onClose={() => setComposer(null)} />
           </div>
         )}
         {panel === 'groups' && (

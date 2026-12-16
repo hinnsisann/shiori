@@ -1,6 +1,6 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
 import { ENTITY_TYPES, SCHEMA_VERSION, isCoord, sha256Hex } from '@shiori/core';
-import type { Change, Placement } from '@shiori/core';
+import type { Change, Draft, Placement, Settings } from '@shiori/core';
 import { TABLE_OF } from './db';
 import { StorageError, type Repo } from './repo';
 
@@ -18,11 +18,20 @@ interface Manifest {
   attachments: { sha256: string; size: number }[];
 }
 
+/** The attachments a backup needs: those of notes, trashed ones included, and of unsaved writing. */
+export async function attachmentHashes(repo: Repo): Promise<string[]> {
+  const drafts = await repo.db.drafts.toArray();
+  const wanted = new Set([...(await repo.db.attachments.toArray()).map((a) => a.sha256), ...drafts.flatMap((d) => d.files.map((f) => f.sha256))]);
+  const stored = new Set(await repo.db.blobs.toCollection().primaryKeys());
+  return [...wanted].filter((hash) => stored.has(hash));
+}
+
 /**
  * The change log is the source of truth; `records` is a readable snapshot of
- * the current state for people inspecting the file.
+ * the current state for people inspecting the file. Without `attachments` the file only lists them,
+ * for a caller that keeps them beside it once instead of in every backup.
  */
-export async function exportBackup(repo: Repo): Promise<Uint8Array> {
+export async function exportBackup(repo: Repo, { attachments: withAttachments = true } = {}): Promise<Uint8Array> {
   const db = repo.db;
   const changes = await db.changes.toArray();
   const records: Record<string, unknown[]> = {};
@@ -36,19 +45,14 @@ export async function exportBackup(repo: Repo): Promise<Uint8Array> {
   const placements = await db.placements.toArray();
   counts.placements = placements.length;
   // Rev.2.3: crafts, user recipes and forms exist only on this device.
-  const local = { craftRuns: await db.craftRuns.toArray(), creativeRecipes: await db.creativeRecipes.toArray(), creativeForms: await db.creativeForms.toArray() };
+  const local = { craftRuns: await db.craftRuns.toArray(), creativeRecipes: await db.creativeRecipes.toArray(), creativeForms: await db.creativeForms.toArray(), drafts: await db.drafts.toArray() };
   for (const [name, rows] of Object.entries(local)) counts[name] = rows.length;
-  const recordsBytes = strToU8(JSON.stringify({ changes, records, placements, local }));
-  const hashes = new Set<string>();
-  for (const c of changes) {
-    if (c.entityType === 'attachment' && c.record && 'sha256' in c.record) hashes.add(c.record.sha256);
-  }
+  const recordsBytes = strToU8(JSON.stringify({ changes, records, placements, local, settings: await repo.getMeta('settings') }));
   const files: Zippable = { 'records.json': recordsBytes };
   const attachments: Manifest['attachments'] = [];
-  for (const hash of hashes) {
-    const blob = await repo.getBlob(hash);
-    if (!blob) continue; // purged attachment: the history mentions it but the data is gone on purpose
-    files[`attachments/${hash}`] = [new Uint8Array(await blob.arrayBuffer()), { level: 0 }];
+  for (const hash of await attachmentHashes(repo)) {
+    const blob = (await repo.getBlob(hash))!;
+    if (withAttachments) files[`attachments/${hash}`] = [new Uint8Array(await blob.arrayBuffer()), { level: 0 }];
     attachments.push({ sha256: hash, size: blob.size });
   }
   const manifest: Manifest = {
@@ -86,6 +90,8 @@ export interface ImportResult {
   changes: number;
   applied: number;
   attachmentsAdded: number;
+  /** Listed in the backup but found neither in it nor beside it. */
+  attachmentsMissing: number;
   placementsAdded: number;
 }
 
@@ -107,8 +113,16 @@ function isPlacement(value: unknown): value is Placement {
   );
 }
 
-/** Merges a backup into the current data. Validation happens before anything is written. */
-export async function importBackup(repo: Repo, data: Uint8Array): Promise<ImportResult> {
+function isDraft(value: unknown): value is Draft {
+  const d = value as Draft;
+  return typeof d === 'object' && d !== null && typeof d.id === 'string' && typeof d.content === 'string' && Array.isArray(d.files) && d.files.every((f) => typeof f?.sha256 === 'string');
+}
+
+/**
+ * Merges a backup into the current data. Validation happens before anything is written.
+ * `readAttachment` finds the attachments of a backup written without them.
+ */
+export async function importBackup(repo: Repo, data: Uint8Array, readAttachment?: (hash: string) => Promise<Uint8Array | null>): Promise<ImportResult> {
   let total = 0;
   let entries: Record<string, Uint8Array>;
   try {
@@ -130,7 +144,7 @@ export async function importBackup(repo: Repo, data: Uint8Array): Promise<Import
   if (manifest.schemaVersion > SCHEMA_VERSION) throw new StorageError('より新しい版のShiOriで作られたバックアップです。アプリを更新してください。');
   if ((await sha256Hex(entries['records.json'])) !== manifest.recordsSha256) throw new StorageError('records.json のハッシュが一致しません。');
 
-  const parsed = JSON.parse(strFromU8(entries['records.json'])) as { changes: unknown[]; placements?: unknown[]; local?: Record<string, unknown[]> };
+  const parsed = JSON.parse(strFromU8(entries['records.json'])) as { changes: unknown[]; placements?: unknown[]; local?: Record<string, unknown[]>; settings?: Partial<Settings> };
   if (!Array.isArray(parsed.changes) || !parsed.changes.every(isChange)) throw new StorageError('変更履歴の形式が正しくありません。');
   const placements = parsed.placements ?? [];
   if (!Array.isArray(placements) || !placements.every(isPlacement)) throw new StorageError('配置データの形式が正しくありません。');
@@ -143,27 +157,36 @@ export async function importBackup(repo: Repo, data: Uint8Array): Promise<Import
     if ((await sha256Hex(bytes)) !== hash) throw new StorageError(`添付 ${hash.slice(0, 8)}… のハッシュが一致しません。`);
     blobs.set(hash, bytes);
   }
+  let attachmentsMissing = 0;
+  for (const { sha256 } of manifest.attachments) {
+    if (blobs.has(sha256) || (await repo.db.blobs.get(sha256))) continue;
+    const bytes = await readAttachment?.(sha256);
+    if (!bytes) attachmentsMissing++;
+    else if ((await sha256Hex(bytes)) !== sha256) throw new StorageError(`添付 ${sha256.slice(0, 8)}… のハッシュが一致しません。`);
+    else blobs.set(sha256, bytes);
+  }
 
-  const known = new Set((await repo.db.attachments.toArray()).map((a) => a.sha256));
   const mimeOf = new Map<string, string>();
   for (const c of changes) {
     if (c.entityType !== 'attachment' || c.operation !== 'put' || !c.record || !('sha256' in c.record)) continue;
     mimeOf.set(c.record.sha256, c.record.mime);
   }
+  const drafts = (parsed.local?.drafts ?? []).filter(isDraft);
+  for (const f of drafts.flatMap((d) => d.files)) mimeOf.set(f.sha256, f.mime);
 
   let attachmentsAdded = 0;
   for (const [hash, bytes] of blobs) {
-    if (known.has(hash) || (await repo.db.blobs.get(hash))) continue;
+    if (await repo.db.blobs.get(hash)) continue;
     await repo.db.blobs.put({ hash, blob: new Blob([bytes as BlobPart], { type: mimeOf.get(hash) ?? '' }), size: bytes.byteLength });
     attachmentsAdded++;
   }
 
-  changes.sort((a, b) => (a.originDeviceId < b.originDeviceId ? -1 : a.originDeviceId > b.originDeviceId ? 1 : a.sequence - b.sequence));
-  const applied = await repo.applyRemote(changes);
-  // Positions already on this device win; the backup only fills in the missing ones.
+  // Positions already on this device win; the backup only fills in the missing ones. They come before
+  // the notes: an open space gives every note it has no position for a new one at once.
   const placed = new Set(await repo.db.placements.toCollection().primaryKeys());
   const missing = placements.filter((p) => !placed.has(p.id));
   await repo.db.placements.bulkPut(missing);
+  const applied = await repo.applyRemote(changes);
   // Records already here win, as with positions.
   for (const name of ['craftRuns', 'creativeRecipes', 'creativeForms'] as const) {
     const rows = parsed.local?.[name];
@@ -172,5 +195,8 @@ export async function importBackup(repo: Repo, data: Uint8Array): Promise<Import
     const have = new Set(await table.toCollection().primaryKeys());
     await table.bulkPut(rows.filter((r): r is { id: string } => !!r && typeof (r as { id?: unknown }).id === 'string' && !have.has((r as { id: string }).id)));
   }
-  return { changes: changes.length, applied, attachmentsAdded, placementsAdded: missing.length };
+  const open = new Set(await repo.db.drafts.toCollection().primaryKeys());
+  await repo.db.drafts.bulkPut(drafts.filter((d) => !open.has(d.id)));
+  if (parsed.settings && typeof parsed.settings === 'object' && !(await repo.getMeta('settings'))) await repo.setMeta('settings', parsed.settings);
+  return { changes: changes.length, applied, attachmentsAdded, attachmentsMissing, placementsAdded: missing.length };
 }

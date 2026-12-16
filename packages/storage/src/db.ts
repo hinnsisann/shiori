@@ -112,7 +112,8 @@ export class ShioriDB extends Dexie {
   creativeEvents!: Table<CreativeEvent, string>;
 
   constructor(name: string) {
-    super(name);
+    // By default Chromium reports a save before it is on the disk, so a power cut could take the last ones.
+    super(name, { chromeTransactionDurability: 'strict' });
     this.version(1).stores({
       notes: 'id, createdAt, updatedAt, deletedAt',
       attachments: 'id, noteId, sha256',

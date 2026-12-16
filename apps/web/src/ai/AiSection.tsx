@@ -1,3 +1,4 @@
+import { inDesktopApp } from '../app/desktop';
 import { useState, useSyncExternalStore } from 'react';
 import { DISCOVERY_LIMITS, discoverOnce } from './creative';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -44,7 +45,7 @@ export function AiSection() {
       if (endpoint !== ai.endpoint) update({ endpoint });
     } catch {
       setModels(null);
-      setProbe('接続できません。Ollamaが起動しているか、このページのアドレスからの接続が許可されているか（OLLAMA_ORIGINS）を確認してください。');
+      setProbe(inDesktopApp ? '接続できません。Ollamaが起動しているか確認してください。' : '接続できません。Ollamaが起動しているか、このページのアドレスからの接続が許可されているか（OLLAMA_ORIGINS）を確認してください。');
     }
   };
 

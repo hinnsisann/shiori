@@ -12,7 +12,7 @@ import { useOcean } from './actions';
  * text is only cleared after the save succeeded, the draft survives a reload
  * meanwhile, and the field stays for the next thought.
  */
-export function Composer({ onSaved, onClose, autoFocus = true }: { onSaved(note: Note): void; onClose(): void; autoFocus?: boolean }) {
+export function Composer({ onSaved, onClose, onLoaded, autoFocus = true }: { onSaved(note: Note): void; onClose(): void; onLoaded?(): void; autoFocus?: boolean }) {
   const draft = useDraft();
   const field = useRef<HTMLTextAreaElement>(null);
   const { connect, jumpTo } = useOcean();
@@ -21,6 +21,9 @@ export function Composer({ onSaved, onClose, autoFocus = true }: { onSaved(note:
   useEffect(() => {
     if (autoFocus && draft.loaded) field.current?.focus({ preventScroll: true });
   }, [autoFocus, draft.loaded]);
+  useEffect(() => {
+    if (draft.loaded) onLoaded?.();
+  }, [draft.loaded, onLoaded]);
 
   const save = async () => {
     const note = await draft.save();

@@ -31,6 +31,16 @@ PC の操作: 何もない所をドラッグ／ホイールで移動、Ctrl+ホ�
 - 埋め込みモデルを選ぶと意味検索と構造の近さによる候補探索が使える。選ばない場合は語句の重なりで候補を探す。
 - 14B 級のモデルは1回の判定に数十秒〜数分かかる。分析はタブを開いている間だけ少しずつ進む。
 
+## PC のアプリ（Windows）
+
+`apps/desktop`（Tauri 2）。Rust（MSVC）と Visual Studio の C++ ビルドツールが必要。
+
+```powershell
+npm run app --workspace @shiori/desktop
+```
+
+インストーラーは `apps/desktop/target/release/bundle/nsis/` にできる。画面は `apps/web` と同じもの。Rust 側は通知領域、自動バックアップのファイル、Ollama への中継を受け持つ。試験では環境変数 `SHIORI_BACKUP_DIR` でバックアップ先を変えられる。
+
 ## GitHub Pages への公開
 
 1. 公開リポジトリを作り、このディレクトリを `main` ブランチとして push する（現在: https://github.com/hinnsisann/shiori ）。
@@ -72,12 +82,12 @@ attachments/<sha256>   添付の中身（ファイル名はハッシュ）
 packages/core     型・検索・カメラ・空間索引・配置・再会・構想出力・AI の検証（DOM/DB 非依存）
 packages/storage  Dexie(IndexedDB) の Repository、変更ログ、マージ、バックアップ
 packages/sync     WebRTC 接続・接続コード・同期プロトコル
+apps/desktop      Windows アプリ（Tauri）。常駐・自動バックアップ
 apps/web          React UI（PC: ワールド src/ocean、ローカル AI src/ai / スマホ: 記録・検索・閲覧）、PWA
 ```
 
 ## 将来の移植と AI の境界
 
-- **Windows（Tauri 2）**: `apps/web` をそのまま WebView で動かし、`packages/storage` の Repository を SQLite 実装に差し替える。変更ログ（`Change`）とバックアップ形式を変えなければ既存端末と同期・相互取り込みできる。
 - **iOS（SwiftUI）**: 記録専用アプリが `Change` を生成し、`packages/sync/src/session.ts` と同じメッセージ（HELLO → CONFIRM → MANIFEST → REQUEST → RECORD → COMMIT → BLOB_* → ACK）を話せば同期できる。LAN 発見（Bonjour）はその時点で追加する。
 - **AI**: 検証・プロンプト・型は [packages/core/src/ai.ts](packages/core/src/ai.ts)、Ollama との通信とジョブは [apps/web/src/ai/engine.ts](apps/web/src/ai/engine.ts)。外部 AI への送信はこの版にはない。
 
@@ -88,4 +98,4 @@ apps/web          React UI（PC: ワールド src/ocean、ローカル AI src/ai
 - iPhone→PC の応答コードは、PC のカメラ読取かコピー＆ペーストで渡す必要がある。
 - 添付の上限は1ファイル 200 MB（暫定）。端末の空き容量によってはそれ以下で失敗する。
 - データベースは version 2（V1 から追加のみの移行、[MIGRATION](docs/MIGRATION.md)）。
-- Windows ネイティブ版・iOS ネイティブ版はない。
+- iOS ネイティブ版はない。Windows アプリは署名と自動更新がない。

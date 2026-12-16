@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { describeStorageError } from '@shiori/storage';
 import type { DraftFile, Note } from '@shiori/core';
 import { useNotify, useRepo } from './context';
+import { useSaveOnLeave } from './leaving';
 
 const DRAFT_ID = 'main';
+const EMPTY: { content: string; files: DraftFile[] } = { content: '', files: [] };
 
 export async function requestPersistence(): Promise<boolean> {
   if (!navigator.storage?.persist) return false;
@@ -19,17 +21,20 @@ export function useDraft() {
   const repo = useRepo();
   const notify = useNotify();
   const [content, setContent] = useState('');
-  const [files, setFiles] = useState<DraftFile[]>([]);
+  const [files, setFiles] = useState(EMPTY.files);
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const latest = useRef({ content, files });
   latest.current = { content, files };
+  /** What the database holds, so opening the app does not write the same words again. */
+  const stored = useRef(EMPTY);
 
   useEffect(() => {
     void repo.db.drafts.get(DRAFT_ID).then((draft) => {
       if (draft) {
         setContent(draft.content);
         setFiles(draft.files);
+        stored.current = { content: draft.content, files: draft.files };
       }
       setLoaded(true);
     });
@@ -37,8 +42,10 @@ export function useDraft() {
 
   const persist = useCallback(async () => {
     const { content: text, files: list } = latest.current;
+    if (text === stored.current.content && list === stored.current.files) return;
     if (!text && !list.length) await repo.db.drafts.delete(DRAFT_ID);
     else await repo.db.drafts.put({ id: DRAFT_ID, content: text, files: list, updatedAt: new Date().toISOString() });
+    stored.current = { content: text, files: list };
   }, [repo]);
 
   useEffect(() => {
@@ -47,17 +54,7 @@ export function useDraft() {
     return () => clearTimeout(timer);
   }, [content, files, loaded, persist, notify]);
 
-  useEffect(() => {
-    const flush = () => {
-      if (document.visibilityState === 'hidden') void persist();
-    };
-    document.addEventListener('visibilitychange', flush);
-    window.addEventListener('pagehide', flush);
-    return () => {
-      document.removeEventListener('visibilitychange', flush);
-      window.removeEventListener('pagehide', flush);
-    };
-  }, [persist]);
+  useSaveOnLeave(persist);
 
   const addFiles = useCallback(
     async (list: Iterable<File>) => {
@@ -94,10 +91,10 @@ export function useDraft() {
     setSaving(true);
     try {
       const note = await repo.createNote({ body, files: list });
-      latest.current = { content: '', files: [] };
+      latest.current = stored.current = EMPTY;
       await repo.db.drafts.delete(DRAFT_ID);
-      setContent('');
-      setFiles([]);
+      setContent(EMPTY.content);
+      setFiles(EMPTY.files);
       notify('保存しました');
       void requestPersistence();
       return note;

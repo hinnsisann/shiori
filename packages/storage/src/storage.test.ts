@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Repo, draftEntity } from './repo';
 import type { Workspace, WorkspaceEdge, WorkspaceNode } from '@shiori/core';
-import { exportBackup, importBackup } from './backup';
+import { attachmentHashes, exportBackup, importBackup } from './backup';
 import { strToU8, zipSync } from 'fflate';
 
 let n = 0;
@@ -358,5 +358,72 @@ describe('how a note looks', () => {
     expect(await b.db.notes.get(note.id)).toMatchObject({ body: '本文', textSize: 'large', textBold: true });
     const marks = (await b.db.bookmarks.toArray()).filter((m) => m.targetId === note.id);
     expect(marks.map((m) => m.color)).toEqual(['fuji']);
+  });
+});
+
+describe('restoring into an empty space', () => {
+  it('has every position in place before the notes appear, so none is laid out anew', async () => {
+    const from = await openRepo();
+    const note = await from.createNote({ body: '置いた場所' });
+    await from.db.placements.put({ id: `memory:${note.id}`, targetType: 'memory', targetId: note.id, x: 1234, y: -5, w: 200, h: 100, variant: 'text', userMoved: true, updatedAt: note.createdAt });
+    const to = await openRepo();
+    const add = to.applyRemote.bind(to);
+    let before: number | undefined;
+    to.applyRemote = async (changes) => {
+      before = (await to.db.placements.get(`memory:${note.id}`))?.x;
+      return add(changes);
+    };
+    await importBackup(to, await exportBackup(from));
+    expect(before).toBe(1234);
+  });
+
+  it('reports no conflict for edits that two devices made one after the other', async () => {
+    const a = await openRepo();
+    const b = await openRepo();
+    const note = await a.createNote({ body: 'A1' });
+    for (let i = 0; i < 2; i++) {
+      await pull(a, b);
+      await b.updateNote(note.id, { body: `B${i}` });
+      await pull(b, a);
+      await a.updateNote(note.id, { body: `A${i}` });
+    }
+    expect(await a.db.conflicts.count()).toBe(0);
+    const c = await openRepo();
+    await importBackup(c, await exportBackup(a));
+    expect((await c.get('note', note.id))!.body).toBe('A1');
+    expect(await c.db.conflicts.count()).toBe(0);
+  });
+
+  it('brings back unsaved writing and settings, keeping what is already there', async () => {
+    const from = await openRepo();
+    const file = await from.storeBlob(new Blob(['x'], { type: 'text/plain' }), 'x.txt');
+    await from.db.drafts.put({ id: 'main', content: '書きかけ', files: [file], updatedAt: '2026-01-01T00:00:00.000Z' });
+    await from.updateSettings({ recallCount: 1 });
+    const zip = await exportBackup(from);
+    const to = await openRepo();
+    await importBackup(to, zip);
+    expect((await to.db.drafts.get('main'))!.content).toBe('書きかけ');
+    expect((await to.settings()).recallCount).toBe(1);
+    expect(await to.getBlob(file.sha256)).toBeDefined();
+    const busy = await openRepo();
+    await busy.db.drafts.put({ id: 'main', content: 'こちら', files: [], updatedAt: '2026-01-01T00:00:00.000Z' });
+    await busy.updateSettings({ recallCount: 2 });
+    await importBackup(busy, zip);
+    expect((await busy.db.drafts.get('main'))!.content).toBe('こちら');
+    expect((await busy.settings()).recallCount).toBe(2);
+  });
+
+  it('takes attachments kept beside the backup, and refuses damaged or missing ones', async () => {
+    const from = await openRepo();
+    const file = await from.storeBlob(new Blob(['photo'], { type: 'image/png' }), 'p.png');
+    await from.createNote({ body: '', files: [file] });
+    expect(await attachmentHashes(from)).toEqual([file.sha256]);
+    const zip = await exportBackup(from, { attachments: false });
+    const to = await openRepo();
+    const result = await importBackup(to, zip, async () => strToU8('photo'));
+    expect(result).toMatchObject({ attachmentsAdded: 1, attachmentsMissing: 0 });
+    expect((await to.getBlob(file.sha256))!.type).toBe('image/png');
+    await expect(importBackup(await openRepo(), zip, async () => strToU8('broken'))).rejects.toThrow('ハッシュ');
+    expect((await importBackup(await openRepo(), zip, async () => null)).attachmentsMissing).toBe(1);
   });
 });

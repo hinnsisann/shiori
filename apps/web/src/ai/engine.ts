@@ -1,3 +1,4 @@
+import { fetchLocal } from '../app/desktop';
 import {
   ModelOutputError,
   PROMPT_VERSION,
@@ -43,7 +44,7 @@ export class OllamaAdapter implements AiAdapter {
   private async post(path: string, body: unknown, signal?: AbortSignal): Promise<unknown> {
     let response: Response;
     try {
-      response = await fetch(new URL(path, this.endpoint), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
+      response = await fetchLocal(new URL(path, this.endpoint), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
     } catch (error) {
       if ((error as Error).name === 'AbortError') throw error;
       throw new TransientError('ローカルのモデルサーバーに接続できません。');
@@ -90,7 +91,7 @@ export class OllamaAdapter implements AiAdapter {
 
 export async function listLocalModels(endpoint: string): Promise<string[]> {
   if (!isLoopback(endpoint)) throw new BlockedError('AIの接続先はこのPC（localhost）のみ使えます。');
-  const response = await fetch(new URL('/api/tags', endpoint));
+  const response = await fetchLocal(new URL('/api/tags', endpoint));
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const data = (await response.json()) as { models?: { name: string }[] };
   return (data.models ?? []).map((m) => m.name);

@@ -6,6 +6,8 @@ import type { LayoutMode, RecallMode } from '@shiori/core';
 import { describeStorageError, exportBackup, importBackup } from '@shiori/storage';
 import { useAllNotes, useNotify, useRepo, useSettings } from './context';
 import { addDemoData, inDemoSpace, removeDemoData, switchSpace } from './demo';
+import { BACKUP_STATE, backUpNow, backupFolder, inDesktopApp, openBackupFolder } from './desktop';
+import type { BackupState } from './desktop';
 import { downloadBlob, stamp } from './files';
 import { AiSection } from '../ai/AiSection';
 import { OceanContext } from '../ocean/actions';
@@ -15,6 +17,34 @@ import { restartTutorial } from './Tutorial';
 import { TrashSection } from './Trash';
 import { requestPersistence } from './useDraft';
 
+
+/** The PC app writes these by itself: while open, and each time the window is closed. */
+function AutoBackup() {
+  const repo = useRepo();
+  const notify = useNotify();
+  const state = useLiveQuery(() => repo.getMeta<BackupState>(BACKUP_STATE), [repo]);
+  const [folder, setFolder] = useState('');
+  useEffect(() => void backupFolder().then(setFolder), []);
+  const report = (error: unknown) => notify(describeStorageError(error), 'error');
+  return (
+    <>
+      <p className="small">
+        自動バックアップ: {state?.at ? formatDate(state.at) : 'まだありません'}
+        <br />
+        <span className="muted">変更があると、ウィンドウを閉じたときと10分ごとに {folder} へ保存します。アプリを削除しても残ります。</span>
+      </p>
+      {state?.error && <p className="small error-text">前回の自動バックアップに失敗しました（{state.error}）。空き容量とフォルダを確認してください。</p>}
+      <div className="row">
+        <button type="button" onClick={() => void backUpNow(repo).then(() => notify('バックアップしました'), report)}>
+          今すぐ自動バックアップ
+        </button>
+        <button type="button" onClick={() => void openBackupFolder().catch(report)}>
+          フォルダを開く
+        </button>
+      </div>
+    </>
+  );
+}
 
 function BackupSection() {
   const repo = useRepo();
@@ -40,7 +70,7 @@ function BackupSection() {
     setBusy(true);
     try {
       const result = await importBackup(repo, new Uint8Array(await file.arrayBuffer()));
-      notify(`読み込みました：変更 ${result.changes}件中 ${result.applied}件を統合、添付 ${result.attachmentsAdded}件を追加（重複は除外）`);
+      notify(`読み込みました：変更 ${result.changes}件中 ${result.applied}件を統合、添付 ${result.attachmentsAdded}件を追加（重複は除外）${result.attachmentsMissing ? `。添付${result.attachmentsMissing}件はファイルに入っていませんでした` : ''}`);
     } catch (error) {
       notify(describeStorageError(error), 'error');
     } finally {
@@ -51,10 +81,11 @@ function BackupSection() {
   return (
     <section className="panel">
       <h2>バックアップ</h2>
+      {inDesktopApp && <AutoBackup />}
       <p className="muted small">
-        ブラウザのデータ消去や端末の故障に備えて、定期的にZIPで保存してください。読み込みは既存のデータと統合し、上書きはしません。
+        {inDesktopApp ? 'PCの故障に備えて、ときどきZIPを別の場所（USBメモリなど）にも保存してください。' : 'ブラウザのデータ消去や端末の故障に備えて、定期的にZIPで保存してください。'}読み込みは既存のデータと統合し、上書きはしません。
       </p>
-      <p className="small">最終バックアップ: {lastBackup ? formatDate(lastBackup) : 'まだありません'}</p>
+      <p className="small">{inDesktopApp ? 'ZIPの保存' : '最終バックアップ'}: {lastBackup ? formatDate(lastBackup) : 'まだありません'}</p>
       <div className="row">
         <button type="button" className="primary" disabled={busy} onClick={() => void exportNow()}>
           バックアップを保存
@@ -84,13 +115,13 @@ function StorageSection() {
       <h2>保存容量</h2>
       {info ? (
         <p className="small">
-          使用量 {formatBytes(info.usage)} / 推定上限 {info.quota ? formatBytes(info.quota) : '不明'}・永続化: {info.persisted ? '許可済み' : '未許可'}
+          使用量 {formatBytes(info.usage)} / 推定上限 {info.quota ? formatBytes(info.quota) : '不明'}{!inDesktopApp && `・永続化: ${info.persisted ? '許可済み' : '未許可'}`}
         </p>
       ) : (
         <p className="muted small">確認中…</p>
       )}
-      <p className="muted small">永続化はブラウザが自動消去しにくくする仕組みですが、保証ではありません。バックアップを併用してください。</p>
-      {info && !info.persisted && (
+      {!inDesktopApp && <p className="muted small">永続化はブラウザが自動消去しにくくする仕組みですが、保証ではありません。バックアップを併用してください。</p>}
+      {!inDesktopApp && info && !info.persisted && (
         <button
           type="button"
           onClick={() =>

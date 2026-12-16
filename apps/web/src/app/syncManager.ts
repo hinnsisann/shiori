@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { Peer, SyncSession } from '@shiori/sync';
 import type { SyncStatus } from '@shiori/sync';
 import type { Repo } from '@shiori/storage';
+import { APP_URL } from './desktop';
 import { forgetPairing, listen, myPublicKey, newQrChannel, pairChannel, pairings, publish, qrChannel, savePairing } from './relay';
 import type { Channel, Envelope, Pairing } from './relay';
 
@@ -187,7 +188,7 @@ export function disconnect(reason = ''): void {
 /* ---------- one-scan pairing and reconnection through the relay (SPEC_EASE 01) ---------- */
 
 function pairUrl(secret: string): string {
-  return `${location.origin}${location.pathname}#/pair?r=${secret}`;
+  return `${APP_URL}#/pair?r=${secret}`;
 }
 
 async function me(repo: Repo) {

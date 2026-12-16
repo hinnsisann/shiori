@@ -4,9 +4,10 @@ import { formatDate } from '@shiori/core';
 import { STATUS_LABEL } from '@shiori/sync';
 import { useNotify, useRepo, useSettings } from './context';
 import { acceptAnswer, answerOffer, confirmPeer, disconnect, startOffer, useSyncView } from './syncManager';
+import { APP_URL } from './desktop';
 
 function pairUrl(code: string): string {
-  return `${location.origin}${location.pathname}#/pair?o=${code}`;
+  return `${APP_URL}#/pair?o=${code}`;
 }
 
 export function QrImage({ value, label }: { value: string; label: string }) {

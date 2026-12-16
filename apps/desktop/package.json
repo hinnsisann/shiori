@@ -1,0 +1,11 @@
+{
+  "name": "@shiori/desktop",
+  "private": true,
+  "scripts": {
+    "tauri": "tauri",
+    "app": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
+  }
+}
