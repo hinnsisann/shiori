@@ -24,6 +24,8 @@ export interface Placement extends Rect {
   updatedAt: string;
   /** The content this size was measured for; a memory is measured again when it differs. */
   fitFor?: string;
+  /** The group whose table this note lies on, on this device; it counts only while the note is in that group. */
+  tableOf?: string;
 }
 
 export const placementId = (type: PlacementTarget, id: string) => `${type}:${id}`;
@@ -133,7 +135,7 @@ export function findFreeSpot(grid: SpatialGrid, anchor: Point, size: { w: number
       const r = step * Math.sqrt(k);
       const angle = start + k * GOLDEN_ANGLE;
       const p = { x: anchor.x + r * Math.cos(angle), y: anchor.y + r * Math.sin(angle) };
-      if (!grid.collides(rectBounds({ ...p, ...size }, gap))) return p;
+      if (!grid.collides(rectBounds({ ...p, w: size.w, h: size.h }, gap))) return p;
     }
   }
   // Practically unreachable; still a deterministic, finite position.
@@ -164,6 +166,8 @@ export interface LayoutInput {
   nodesByWorkspace: Map<string, WorkspaceNode[]>;
   /** The measured size of a note; without it the size is estimated from the text. */
   noteSize?(note: Note, files: Attachment[]): { w: number; h: number; fitFor?: string };
+  /** Ground that is taken without having a placement of its own: the tables of groups. */
+  reserved?: Rect[];
 }
 
 /** Label size of a workspace name; the label sits at the workspace anchor. */
@@ -209,7 +213,7 @@ export function extentOf(nodes: Pick<WorkspaceNode, 'x' | 'y' | 'width' | 'heigh
  * Zones are laid out by `arrangeZones` (Rev.2.2).
  */
 export function placeMissing(existing: Placement[], input: LayoutInput, now: string, home?: Point): Placement[] {
-  const grid = new SpatialGrid<Rect>(existing);
+  const grid = new SpatialGrid<Rect>([...existing, ...(input.reserved ?? [])]);
   const placed = new Map(existing.map((p) => [p.id, p]));
   // Zones are reserved ground (Rev.2.2 04.3); their cards are already inside them.
   for (const p of existing) {

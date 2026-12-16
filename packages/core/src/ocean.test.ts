@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   SpatialGrid,
   relatedAnchor,
+  arrangeOnTable,
   boundsOf,
+  tableRect,
   clipLine,
   findFreeSpot,
   fitCamera,
@@ -183,6 +185,7 @@ describe('a note that changes size', () => {
     const moves = untangle([small, big, far], []);
     expect(moves.map((m) => m.id)).toEqual(['small']);
     expect(overlaps(rectBounds({ ...small, ...moves[0] }), rectBounds(big))).toBe(false);
+    expect(Math.hypot(moves[0].x - small.x, moves[0].y - small.y)).toBeLessThan(1500);
     expect(untangle([big, far], [])).toEqual([]);
   });
 });
@@ -203,5 +206,32 @@ describe('clipLine', () => {
     expect((from.x + 1000) % 7).toBeCloseTo(0);
     expect(from.x).toBeLessThanOrEqual(0);
     expect(from.x).toBeGreaterThan(-12);
+  });
+});
+
+describe('tables of groups', () => {
+  const notes = Array.from({ length: 12 }, (_, i) => ({ id: `n${i}`, x: i * 5000, y: 0, w: 200 + (i % 3) * 60, h: 90 + (i % 4) * 50 }));
+  it('lays notes side by side without overlap, under one table that holds them all', () => {
+    const laid = arrangeOnTable([], notes, { x: 100, y: 200 });
+    laid.forEach((a, i) => laid.slice(i + 1).forEach((b) => expect(overlaps(rectBounds(a), rectBounds(b))).toBe(false)));
+    const table = rectBounds(tableRect(laid)!);
+    for (const n of laid) expect(overlaps(rectBounds(n), table) && rectBounds(n).minX > table.minX && rectBounds(n).maxY < table.maxY).toBe(true);
+    expect(table.maxX - table.minX).toBeLessThan(2000);
+    expect(tableRect([])).toBeNull();
+  });
+
+  it('keeps what already lies there when more come, even one wider than the table', () => {
+    const first = arrangeOnTable([], notes.slice(0, 3), { x: 0, y: 0 });
+    const wide = { id: 'wide', x: 0, y: 0, w: 3000, h: 100 };
+    const more = arrangeOnTable(first, [wide, notes[5]], { x: 0, y: 0 });
+    expect(more).toHaveLength(2);
+    const grid = new SpatialGrid(first);
+    for (const m of more) expect(grid.collides(rectBounds(m))).toBe(false);
+  });
+
+  it('keeps new notes off a table', () => {
+    const reserved = [{ id: 'table:g', x: 0, y: 0, w: 900, h: 700 }];
+    const [p] = placeMissing([], { ...emptyInput, notes: [note('a', '2026-01-01T00:00:00.000Z')], reserved }, 'now', { x: 0, y: 0 });
+    expect(overlaps(rectBounds(p), rectBounds(reserved[0]))).toBe(false);
   });
 });

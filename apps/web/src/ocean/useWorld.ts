@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { SpatialGrid, arrangeZones, noteVariant, placeMissing, resizeInPlace, workspaceAnchor, workspaceNodeRect } from '@shiori/core';
-import type { AiCandidate, Attachment, Bookmark, Concept, NodeVariant, Note, Placement, Point, Rect, Relation, Workspace, WorkspaceEdge, WorkspaceNode } from '@shiori/core';
+import { SpatialGrid, arrangeZones, noteVariant, placeMissing, resizeInPlace, tableRect, workspaceAnchor, workspaceNodeRect } from '@shiori/core';
+import type { AiCandidate, Attachment, Bookmark, Category, Concept, NodeVariant, Note, Placement, Point, Rect, Relation, Workspace, WorkspaceEdge, WorkspaceNode } from '@shiori/core';
 import { useNotify, useRepo } from '../app/context';
 import { fitKey, measureSticky } from './sticky';
 
 /** A workspace item is its whole workshop zone (Rev.2.2). Concepts are seen in the studio only. */
-export type ItemKind = 'memory' | 'workspace' | 'card' | 'bench';
+export type ItemKind = 'memory' | 'workspace' | 'card' | 'bench' | 'table';
 /** No attachments, as one shared value, so a note without any is not drawn again for nothing. */
 export const NO_FILES: Attachment[] = [];
 
@@ -14,7 +14,7 @@ export const NO_FILES: Attachment[] = [];
 export interface Item extends Rect {
   kind: ItemKind;
   targetId: string;
-  variant: NodeVariant | 'card';
+  variant: NodeVariant | 'card' | 'table';
   workspaceId?: string;
   /** A card holding the note its workshop was started from (Rev.2.2 07.5). */
   focal?: boolean;
@@ -31,6 +31,9 @@ export interface World {
   cards: Map<string, WorkspaceNode>;
   edges: WorkspaceEdge[];
   bookmarks: Map<string, Bookmark>;
+  groups: Map<string, Category>;
+  /** The notes lying on each group's table, by group. */
+  tables: Map<string, Placement[]>;
   candidates: AiCandidate[];
   items: Map<string, Item>;
   grid: SpatialGrid<Item>;
@@ -65,6 +68,17 @@ function fitNotes(existing: Placement[], base: { live: Note[]; attachments: Map<
   return out;
 }
 
+function tablesOf(placements: Iterable<Placement>, notes: Map<string, Note>, groups: Map<string, Category>): Map<string, Placement[]> {
+  const tables = new Map<string, Placement[]>();
+  for (const p of placements) {
+    if (!p.tableOf || !groups.has(p.tableOf) || !notes.get(p.targetId)?.categoryIds.includes(p.tableOf)) continue;
+    const on = tables.get(p.tableOf);
+    if (on) on.push(p);
+    else tables.set(p.tableOf, [p]);
+  }
+  return tables;
+}
+
 export function useWorld(): World {
   const repo = useRepo();
   const notify = useNotify();
@@ -78,9 +92,10 @@ export function useWorld(): World {
   const cardList = useLiveQuery(() => repo.db.nodes.toArray(), [repo]);
   const edgeList = useLiveQuery(() => repo.db.edges.toArray(), [repo]);
   const bookmarkList = useLiveQuery(() => repo.db.bookmarks.toArray(), [repo]);
+  const groupList = useLiveQuery(() => repo.db.categories.toArray(), [repo]);
   const candidateList = useLiveQuery(() => repo.db.candidates.where('status').equals('candidate').toArray(), [repo]);
   const home = useLiveQuery(() => repo.getMeta<Point>('home'), [repo]);
-  const ready = !!(notes && attachmentList && placementList && relationList && conceptList && workspaceList && cardList && edgeList && bookmarkList && candidateList);
+  const ready = !!(notes && attachmentList && placementList && relationList && conceptList && workspaceList && cardList && edgeList && bookmarkList && groupList && candidateList);
 
   const base = useMemo(() => {
     const live = (notes ?? []).filter((n) => !n.deletedAt);
@@ -96,15 +111,17 @@ export function useWorld(): World {
       concepts: new Map((conceptList ?? []).filter((c) => !c.deletedAt).map((c) => [c.id, c])),
       workspaces: new Map((workspaceList ?? []).filter((w) => !w.deletedAt).map((w) => [w.id, w])),
       cardsByWorkspace,
+      groups: new Map((groupList ?? []).map((g) => [g.id, g])),
     };
-  }, [notes, attachmentList, relationList, conceptList, workspaceList, cardList]);
+  }, [notes, attachmentList, relationList, conceptList, workspaceList, cardList, groupList]);
 
   // Gives a lasting position to anything that has none (migration, sync, phone). Existing ones never move.
   const placing = useRef(false);
   useEffect(() => {
     if (!ready || placing.current) return;
     const existing = placementList!;
-    const input = { notes: base.live, attachmentsByNote: base.attachments, relations: base.relations, workspaces: [...base.workspaces.values()], nodesByWorkspace: base.cardsByWorkspace, noteSize: measureSticky };
+    const reserved = [...tablesOf(existing, base.notes, base.groups)].map(([id, on]) => ({ id: itemId('table', id), ...tableRect(on)! }));
+    const input = { reserved, notes: base.live, attachmentsByNote: base.attachments, relations: base.relations, workspaces: [...base.workspaces.values()], nodesByWorkspace: base.cardsByWorkspace, noteSize: measureSticky };
     const now = new Date().toISOString();
     const added = placeMissing(existing, input, now, existing.length ? (home ?? { x: 0, y: 0 }) : undefined);
     // Zones are laid out once every memory has its place, so they find free ground around them.
@@ -145,6 +162,8 @@ export function useWorld(): World {
         items.set(itemId('card', card.id), { ...workspaceNodeRect(workspaceAnchor(p), card), kind: 'card', targetId: card.id, variant: 'card', workspaceId: p.targetId, focal });
       }
     }
+    const tables = tablesOf(placements.values(), base.notes, base.groups);
+    for (const [id, on] of tables) items.set(itemId('table', id), { id: itemId('table', id), ...tableRect(on)!, kind: 'table', targetId: id, variant: 'table' });
     const degree = new Map<string, number>();
     for (const r of base.relations) {
       degree.set(r.sourceNoteId, (degree.get(r.sourceNoteId) ?? 0) + 1);
@@ -161,6 +180,8 @@ export function useWorld(): World {
       cards: new Map((cardList ?? []).map((c) => [c.id, c])),
       edges: edgeList ?? [],
       bookmarks: new Map((bookmarkList ?? []).map((b) => [b.targetId, b])),
+      groups: base.groups,
+      tables,
       candidates: candidateList ?? [],
       items,
       grid: new SpatialGrid(items.values()),

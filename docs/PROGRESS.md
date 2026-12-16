@@ -1,8 +1,10 @@
 # 進捗
 
-最終更新: 2026-12-15。2026-12-14 以降の画面構成は [SPEC_REDESIGN.md](SPEC_REDESIGN.md) が優先。仕様の正本は [SPEC.md](SPEC.md)（2.0 Thought Ocean）に、優先改修仕様 [SPEC_REV2.1.md](SPEC_REV2.1.md)（Living Thought Space）と [SPEC_REV2.2.md](SPEC_REV2.2.md)（専用領域・連続空間、**最優先**）を加えたもの。Phase ごとの記録は [REV2.1_PHASES.md](REV2.1_PHASES.md)・[REV2.2_PHASES.md](REV2.2_PHASES.md)。V1 の仕様は [history/](history/) に保管。
+最終更新: 2026-12-16。2026-12-14 以降の画面構成は [SPEC_REDESIGN.md](SPEC_REDESIGN.md) が優先。仕様の正本は [SPEC.md](SPEC.md)（2.0 Thought Ocean）に、優先改修仕様 [SPEC_REV2.1.md](SPEC_REV2.1.md)（Living Thought Space）と [SPEC_REV2.2.md](SPEC_REV2.2.md)（専用領域・連続空間、**最優先**）を加えたもの。Phase ごとの記録は [REV2.1_PHASES.md](REV2.1_PHASES.md)・[REV2.2_PHASES.md](REV2.2_PHASES.md)。V1 の仕様は [history/](history/) に保管。
 
 ## 現在地
+
+**2026-12-16**：付箋の移動を 1 コマ 1 回の描画にし、グループに専用のテーブルを用意した。「重なりをほどく」で付箋が遠くへ飛ぶ不具合も修正。ローカルのコミットのみで未 push。判断は DECISIONS.md、結果と未確認の項目は TEST_REPORT.md の末尾。
 
 **2026-12-15**：ユーザーの改善案 8 点（付箋の全文表示と自動の大きさ、軽量化、文字の大きさ・太さ、構想・創作準備の枠の廃止、栞の色と一覧、固定ヘッダー、作業台の作り直し、ダブルクリックの開閉）を実装。ローカルのコミットのみで未 push。判断は DECISIONS.md、結果は TEST_REPORT.md の末尾。
 

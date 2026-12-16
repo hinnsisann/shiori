@@ -26,8 +26,14 @@ export interface OceanActions {
   showInCalendar(noteId: string): void;
   /** Writes each text as a new note below this one, linked from it as a development (問いを広げる). */
   writeFrom(noteId: string, bodies: string[]): Promise<void>;
-  /** Selects every note of a group and frames them, so they are seen together where they lie. */
+  /** Frames the table of a group, or its notes where they lie while it has none. */
   showGroup(groupId: string): void;
+  /** Puts notes in the group of this name, made if there is none, and lays them on its table (undoable). */
+  groupNotes(noteIds: string[], name: string): Promise<void>;
+  /** Lays the notes of a group that are on no table yet on its own; with `tidy`, lines the whole table up again. */
+  layTable(groupId: string, tidy?: boolean): Promise<void>;
+  /** Takes a note out of a group and off its table (undoable). */
+  leaveGroup(noteId: string, groupId: string): Promise<void>;
   /** Switches between the ways of looking at the same notes. */
   showView(view: View): void;
   /** Lays references to these notes in a workshop; returns how many were added (07.4). */

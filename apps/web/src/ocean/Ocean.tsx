@@ -1,12 +1,13 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { Bookmark, CalendarDays, Ellipsis, Group, Lightbulb, Smartphone, Maximize, Minus, PencilRuler, Plus, Search, Settings, Trash2, Waypoints, X } from 'lucide-react';
 import {
+  TABLE_GAP,
   addIngredient,
+  arrangeOnTable,
   noteDay,
   placeBench,
   uuid,
-  MAX_ZOOM,
   MIN_ZOOM,
   WORKSHOP_SIZE,
   ZONE_HEAD,
@@ -31,6 +32,7 @@ import {
   rectBounds,
   relatedAnchor,
   SpatialGrid,
+  tableRect,
   toScreen,
   toWorld,
   untangle,
@@ -38,7 +40,7 @@ import {
   wheelPixels,
   wheelZoomFactor,
 } from '@shiori/core';
-import type { Camera, NodeVariant, Note, Placement, PlacementTarget, Point, Rect, Workspace, WorkspaceEdge, WorkspaceNode } from '@shiori/core';
+import type { Camera, Category, NodeVariant, Note, Placement, PlacementTarget, Point, Rect, Workspace, WorkspaceEdge, WorkspaceNode } from '@shiori/core';
 import { describeStorageError, draftEntity } from '@shiori/storage';
 import { Logo } from '../app/components';
 import { inDemoSpace } from '../app/demo';
@@ -57,7 +59,7 @@ import { BookmarksPanel } from './Bookmarks';
 import { Minimap } from './Minimap';
 import { CameraStore } from './cameraStore';
 import { Composer } from './Composer';
-import { ZONE_ROLE, drawWorld, hitFar, initialLod, isZone, nextLod } from './draw';
+import { drawWorld, hitFar, initialLod, isZone, nextLod, zoneRole } from './draw';
 import type { Lod } from './draw';
 import { FocusNote } from './FocusNote';
 import { FocusWorkspace } from './FocusWorkspace';
@@ -117,6 +119,8 @@ interface ComposerAt {
   nearId?: string;
   /** Written inside a workshop (Rev.2.2 07.3): the note lives in the ocean and a reference is laid there. */
   workspaceId?: string;
+  /** Written on the table of this group. */
+  groupId?: string;
   autoFocus: boolean;
 }
 
@@ -135,14 +139,27 @@ const isUiTarget = (t: EventTarget | null) => t instanceof Element && !!t.closes
 /** The note behind a memory or a reference card; links are always between notes. */
 const noteOfItem = (world: World, it: Item) => (it.kind === 'memory' ? it.targetId : it.kind === 'card' ? world.cards.get(it.targetId)?.refId : undefined);
 
-/** Moves an item and, for a workspace, the cards stored relative to it. */
-function withOffset(world: World, ids: Set<string>, dx: number, dy: number): World {
-  const items = new Map(world.items);
-  for (const id of ids) {
-    const it = world.items.get(id);
-    if (it) items.set(id, { ...it, x: it.x + dx, y: it.y + dy });
-  }
-  return { ...world, items };
+/** What is being carried. `world` is a copy for drawing, in which only the carried items change. */
+interface Drag {
+  ids: Set<string>;
+  dx: number;
+  dy: number;
+  from: World;
+  world: World;
+  /** The note under the pointer and the places it can be dropped on; none when a place itself is carried. */
+  lead: string | null;
+  zones: Item[];
+  /** Their elements, moved directly: React draws them again only once the new place is stored. */
+  elements: HTMLElement[];
+  dropped: boolean;
+}
+
+/** Where a note let go on a table comes to lie: right there, or in the next free place when it would cover another. */
+function spotOnTable(others: Rect[], note: Rect): Point {
+  if (!new SpatialGrid<Rect>(others).collides(rectBounds(note))) return { x: note.x, y: note.y };
+  const corner = { x: Math.min(...others.map((o) => o.x - o.w / 2)), y: Math.min(...others.map((o) => o.y - o.h / 2)) };
+  const [{ x, y }] = arrangeOnTable(others, [note], corner);
+  return { x, y };
 }
 
 function dragSet(world: World, item: Item, selected: ReadonlySet<string>): Set<string> {
@@ -151,6 +168,7 @@ function dragSet(world: World, item: Item, selected: ReadonlySet<string>): Set<s
   for (const id of base) {
     const it = world.items.get(id);
     if (it?.kind === 'workspace') for (const other of world.items.values()) if ((other.kind === 'card' || other.kind === 'bench') && other.workspaceId === it.targetId) ids.add(other.id);
+    if (it?.kind === 'table') for (const p of world.tables.get(it.targetId) ?? []) ids.add(p.id);
   }
   return ids;
 }
@@ -266,7 +284,8 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
   const [calendar, setCalendar] = useState<CalendarTarget>(null);
   const gesture = useRef<Gesture | null>(null);
   const pointers = useRef(new Map<number, Point>());
-  const drag = useRef<{ ids: Set<string>; dx: number; dy: number } | null>(null);
+  const drag = useRef<Drag | null>(null);
+  const dragFrame = useRef(0);
   const connectPointer = useRef<{ from: Item; p: Point } | null>(null);
   const space = useRef(false);
   const lodRef = useRef<Lod>(2);
@@ -284,6 +303,7 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
         return n ? noteTitle(n, w.attachments.get(it.targetId)) : '';
       }
       if (it.kind === 'workspace') return w.workspaces.get(it.targetId)?.name ?? '';
+      if (it.kind === 'table') return w.groups.get(it.targetId)?.name ?? '';
       const card = w.cards.get(it.targetId);
       const n = card?.refId ? w.notes.get(card.refId) : undefined;
       return n ? noteTitle(n, w.attachments.get(n.id)) : (card?.text ?? '');
@@ -304,7 +324,7 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const s = live.current;
-    const w = drag.current ? withOffset(s.world, drag.current.ids, drag.current.dx, drag.current.dy) : s.world;
+    const w = drag.current?.world ?? s.world;
     let visible: Item[] = [];
     try {
       visible = w.grid.query(viewBounds(cam, size, 20));
@@ -316,7 +336,10 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
     const recall = new Set(s.encounters.map((e) => `memory:${e.noteId}`));
     if (s.highlight) recall.add(s.highlight);
     const c = connectPointer.current;
+    const d = drag.current;
+    const lead = d?.lead && !d.dropped ? w.items.get(d.lead) : undefined;
     drawWorld(ctx, {
+      dropOn: (lead && d!.zones.find((z) => inZone(z, lead))?.id) ?? null,
       world: w,
       cam,
       size,
@@ -543,7 +566,9 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
   const clearOverlaps = async () => {
     const w = live.current.world;
     const items = [...w.items.values()];
-    const moves = untangle(items.filter((it) => it.kind === 'memory'), items.filter((it) => isZone(it)));
+    // A table keeps its own order; the notes around it make room.
+    const onTables = new Set([...w.tables.values()].flat().map((p) => p.id));
+    const moves = untangle(items.filter((it) => it.kind === 'memory' && !onTables.has(it.id)), items.filter((it) => isZone(it)));
     if (!moves.length) return notify('重なっている付箋はありません');
     const before = moves.map((m) => w.placements.get(m.id)!);
     const after = moves.map((m, i) => ({ ...before[i], x: m.x, y: m.y, updatedAt: new Date().toISOString() }));
@@ -554,6 +579,149 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
   };
 
   const viewCenter = useCallback(() => ({ x: store.cam.cx, y: store.cam.cy }), [store]);
+
+  /** The ground under the open writing field. */
+  const composerRect = useCallback((): Rect[] => {
+    const box = composerBox.current?.getBoundingClientRect();
+    if (!box) return [];
+    const a = toWorld(store.cam, store.size, box.left, box.top);
+    const b = toWorld(store.cam, store.size, box.right, box.bottom);
+    return [{ id: 'composer', x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, w: b.x - a.x, h: b.y - a.y }];
+  }, [store]);
+
+  /** Rev.2.2 05.3: the whole zone in view, leaving the right side free when its panel opens beside it. */
+  const fitZone = useCallback(
+    (zone: Rect, withPanel = false) => {
+      const { width, height } = store.size;
+      // On a narrow window the panel simply lies over the right part of the zone.
+      const side = withPanel && width - PANEL_PX - PANEL_GAP_PX >= ZONE_MIN_VIEW_PX ? PANEL_PX + PANEL_GAP_PX : 0;
+      const fit = Math.min((width - side - ZONE_MARGIN_PX.x * 2) / zone.w, (height - ZONE_MARGIN_PX.y * 2) / zone.h);
+      const z = Math.min(FOCUS_MAX_ZOOM, Math.max(store.minZoom, fit));
+      store.remember(live.current.focusId);
+      store.animateTo({ cx: zone.x + side / 2 / z, cy: zone.y, z });
+    },
+    [store],
+  );
+
+  /** One undoable step that changes where notes lie and which groups they are in. */
+  const regroup = useCallback(
+    async (label: string, after: Placement[], groups: Map<string, string[]>, created?: Category) => {
+      const before = (await repo.db.placements.bulkGet(after.map((p) => p.id))).filter((p): p is Placement => !!p);
+      const old = new Map((await repo.db.notes.bulkGet([...groups.keys()])).flatMap((n) => (n ? [[n.id, n.categoryIds] as const] : [])));
+      const write = async (placements: Placement[], categories: Map<string, string[]>) => {
+        // Read again each time, so undoing never brings back an older text.
+        const notes = await repo.db.notes.bulkGet([...categories.keys()]);
+        await repo.write(notes.flatMap((n) => (n ? [{ type: 'note' as const, record: { ...n, categoryIds: categories.get(n.id)! } }] : [])));
+        // The time tells the fitting of sizes (useWorld) that this is newer than what it is working on.
+        const updatedAt = new Date().toISOString();
+        await repo.db.placements.bulkPut(placements.map((p) => ({ ...p, updatedAt })));
+      };
+      const redo = async () => {
+        if (created) await repo.put('category', created);
+        await write(after, groups);
+      };
+      await redo();
+      undo.push({
+        label,
+        undo: async () => {
+          await write(before, old);
+          if (created) await repo.write([{ type: 'category', id: created.id, remove: true }]);
+        },
+        redo,
+      });
+    },
+    [repo, undo],
+  );
+
+  /**
+   * New places for notes coming to a table. What lies there stays; the table as a whole moves only
+   * when it would otherwise grow over something else. The first notes start a table in view.
+   */
+  const planTable = useCallback(
+    (groupId: string, coming: Placement[], tidy = false): Placement[] => {
+      const w = live.current.world;
+      const on = w.tables.get(groupId) ?? [];
+      const own = new Set([`table:${groupId}`, ...on.map((p) => p.id), ...coming.map((p) => p.id)]);
+      const written = (p: Placement) => w.notes.get(p.targetId)?.createdAt ?? '';
+      const added = [...(tidy ? on : []), ...coming.filter((p) => !on.some((o) => o.id === p.id))].sort((a, b) => (written(a) < written(b) ? -1 : 1));
+      if (!added.length) return [];
+      const staying = tidy ? [] : on;
+      const corner = on.length ? { x: Math.min(...on.map((p) => p.x - p.w / 2)), y: Math.min(...on.map((p) => p.y - p.h / 2)) } : viewCenter();
+      const places = new Map(arrangeOnTable(staying, added, corner).map((r) => [r.id, r]));
+      const all = [...staying, ...added.map((p) => ({ ...p, x: places.get(p.id)!.x, y: places.get(p.id)!.y }))];
+      const rect = tableRect(all)!;
+      const around = new SpatialGrid<Rect>([...(on.length ? [] : composerRect()), ...[...w.items.values()].filter((it) => !own.has(it.id))]);
+      const spot = on.length && !around.collides(rectBounds(rect)) ? rect : findFreeSpot(around, on.length ? rect : viewCenter(), rect, groupId, TABLE_GAP);
+      return all.map((p) => ({ ...p, x: p.x + spot.x - rect.x, y: p.y + spot.y - rect.y, tableOf: groupId, userMoved: true }));
+    },
+    [viewCenter, composerRect],
+  );
+
+  const groupPlaced = useCallback(
+    async (coming: Placement[], group: Category, created: boolean) => {
+      const notes = await repo.db.notes.bulkGet(coming.map((p) => p.targetId));
+      const groups = new Map<string, string[]>(notes.flatMap((n) => (n && !n.categoryIds.includes(group.id) ? [[n.id, [...n.categoryIds, group.id]] as const] : [])));
+      const after = planTable(group.id, coming);
+      if (!after.length && !groups.size) return notify(`すでにグループ「${group.name}」のテーブルにあります`);
+      await regroup('グループにまとめる', after, groups, created ? group : undefined);
+      notify(`グループ「${group.name}」のテーブルに${coming.length}件を並べました（Ctrl+Zで戻せます）`, 'info', { label: '見る', run: () => showTable.current(group.id) });
+    },
+    [repo, planTable, regroup, notify],
+  );
+  const showTable = useRef<(groupId: string) => void>(() => {});
+
+  /** Notes of the group that lie on no table; those on another group's table stay there. */
+  const loose = useCallback((groupId: string) => {
+    const w = live.current.world;
+    const placed = new Set([...w.tables.values()].flat().map((p) => p.id));
+    return [...w.notes.values()].flatMap((n) => {
+      const p = n.categoryIds.includes(groupId) && !placed.has(`memory:${n.id}`) ? w.placements.get(`memory:${n.id}`) : undefined;
+      return p ? [p] : [];
+    });
+  }, []);
+
+  const groupNotes = useCallback(
+    async (noteIds: string[], name: string) => {
+      const w = live.current.world;
+      const known = [...w.groups.values()].find((g) => g.name === name);
+      const group = known ?? draftEntity<Category>({ name, color: '' });
+      const chosen = noteIds.flatMap((id) => w.placements.get(`memory:${id}`) ?? []);
+      // A group from before it had a table gets it now, with everything that belongs on it.
+      const rest = known ? loose(group.id).filter((p) => !noteIds.includes(p.targetId)) : [];
+      await groupPlaced([...chosen, ...rest], group, !known);
+    },
+    [groupPlaced, loose],
+  );
+
+  const layTable = useCallback(
+    async (groupId: string, tidy = false) => {
+      const after = planTable(groupId, tidy ? [] : loose(groupId), tidy);
+      if (!after.length) return;
+      await regroup(tidy ? 'テーブルを並べ直す' : 'テーブルにまとめる', after, new Map());
+      setView('space');
+      setFocusId(null);
+      fitZone({ id: groupId, ...tableRect(after)! });
+    },
+    [planTable, loose, regroup, fitZone],
+  );
+
+  const leaveGroup = useCallback(
+    async (noteId: string, groupId: string) => {
+      const w = live.current.world;
+      const note = w.notes.get(noteId);
+      if (!note) return;
+      const p = w.tables.get(groupId)?.find((o) => o.targetId === noteId);
+      const after: Placement[] = [];
+      if (p) {
+        // Beside the table it was on, so it is not taken for one of its notes any more.
+        const around = new SpatialGrid<Rect>([...w.items.values()].filter((it) => it.id !== p.id));
+        after.push({ ...p, ...findFreeSpot(around, p, p, p.id), tableOf: undefined });
+      }
+      await regroup('グループから外す', after, new Map([[noteId, note.categoryIds.filter((id) => id !== groupId)]]));
+      notify(`グループ「${w.groups.get(groupId)?.name ?? ''}」から外しました（記憶は残ります。Ctrl+Zで戻せます）`);
+    },
+    [regroup, notify],
+  );
 
   /** New notes go below the one they grew from, each in its own free spot; nothing already there moves. */
   const writeFrom = useCallback(
@@ -573,20 +741,6 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
       notify(`${bodies.length}つの問いを残し、元の記憶から「発展」でつなげました`);
     },
     [repo, place, viewCenter, notify],
-  );
-
-  /** Rev.2.2 05.3: the whole zone in view, leaving the right side free when its panel opens beside it. */
-  const fitZone = useCallback(
-    (zone: Rect, withPanel = false) => {
-      const { width, height } = store.size;
-      // On a narrow window the panel simply lies over the right part of the zone.
-      const side = withPanel && width - PANEL_PX - PANEL_GAP_PX >= ZONE_MIN_VIEW_PX ? PANEL_PX + PANEL_GAP_PX : 0;
-      const fit = Math.min((width - side - ZONE_MARGIN_PX.x * 2) / zone.w, (height - ZONE_MARGIN_PX.y * 2) / zone.h);
-      const z = Math.min(MAX_ZOOM, Math.max(store.minZoom, fit));
-      store.remember(live.current.focusId);
-      store.animateTo({ cx: zone.x + side / 2 / z, cy: zone.y, z });
-    },
-    [store],
   );
 
   const jumpTo = useCallback(
@@ -910,6 +1064,12 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
       writeFrom: (id, bodies) => writeFrom(id, bodies).catch((e) => notify(describeStorageError(e), 'error')),
       showGroup: (groupId) => {
         const w = live.current.world;
+        const table = w.items.get(`table:${groupId}`);
+        if (table) {
+          setView('space');
+          setFocusId(null);
+          return jumpTo(table.id, { focus: false });
+        }
         const items = [...w.notes.values()].filter((n) => n.categoryIds.includes(groupId)).flatMap((n) => w.items.get(`memory:${n.id}`) ?? []);
         if (!items.length) return notify('このグループの記憶は空間にありません');
         setView('space');
@@ -919,6 +1079,9 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
         store.remember(live.current.focusId);
         store.animateTo(fitCamera(boundsOf(items), store.size));
       },
+      groupNotes: (ids, name) => groupNotes(ids, name).catch((e) => notify(describeStorageError(e), 'error')),
+      layTable: (groupId, tidy) => layTable(groupId, tidy).catch((e) => notify(describeStorageError(e), 'error')),
+      leaveGroup: (noteId, groupId) => leaveGroup(noteId, groupId).catch((e) => notify(describeStorageError(e), 'error')),
       showInCalendar: (noteId) => {
         const note = live.current.world.notes.get(noteId);
         if (!note) return;
@@ -937,8 +1100,9 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
       openBench: (id, ids, show) => openBench(id, ids, show).catch((e) => notify(describeStorageError(e), 'error')),
       growConcept: (ids, ai, workspaceId) => growConcept(ids, ai, workspaceId).catch((e) => notify(e instanceof Error ? e.message : String(e), 'error')),
     }),
-    [world, jumpTo, connect, disconnect, startLink, deleteWorkspace, undo, thinkHere, addToWorkspace, rethink, fitZone, growConcept, notify, openBench, sendToStudio, openStudio, store, writeFrom],
+    [world, jumpTo, connect, disconnect, startLink, deleteWorkspace, undo, thinkHere, addToWorkspace, rethink, fitZone, growConcept, notify, openBench, sendToStudio, openStudio, groupNotes, layTable, leaveGroup, store, writeFrom],
   );
+  showTable.current = actions.showGroup;
 
   const lastOffer = useRef(0);
   /**
@@ -959,14 +1123,8 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
       if (room <= 0) return;
       const { cam, size } = store;
       const z = cam.z;
-      const grid = new SpatialGrid<Rect>(s.world.items.values());
+      const grid = new SpatialGrid<Rect>([...s.world.items.values(), ...composerRect()]);
       for (const e of kept) grid.insert({ id: `enc:${e.noteId}`, x: e.x, y: e.y, w: e.w, h: e.h });
-      const box = composerBox.current?.getBoundingClientRect();
-      if (box) {
-        const a = toWorld(cam, size, box.left, box.top);
-        const b = toWorld(cam, size, box.right, box.bottom);
-        grid.insert({ id: 'composer', x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, w: b.x - a.x, h: b.y - a.y });
-      }
       // Room is found first, inside the window and clear of the controls; notes are chosen only for the room there is.
       const min = toWorld(cam, size, 16, 64);
       const max = toWorld(cam, size, size.width - 16, size.height - 84);
@@ -988,7 +1146,7 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
       lastOffer.current = Date.now();
       setEncounters([...kept, ...placed]);
     },
-    [repo, store, settings.recallCount],
+    [repo, store, composerRect, settings.recallCount],
   );
 
   // 11.5: other moments a past note may come back — after launch, after closing a thought,
@@ -1068,6 +1226,14 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
         notify('作業場に置きました。記憶そのものは作業場の外の空間にあります。');
         return;
       }
+      // Written on a table: the note belongs to that group from the start.
+      const group = from.groupId && w.groups.get(from.groupId);
+      if (group) {
+        // The writing field stays open where it is, so the note goes into the next free place beside it.
+        const on = [...(w.tables.get(group.id) ?? []), ...composerRect()];
+        await regroup('グループに入れる', [{ ...p, ...spotOnTable(on, { ...p, ...from.at }), tableOf: group.id }], new Map([[note.id, [...note.categoryIds, group.id]]]));
+        return;
+      }
       setHighlight(p.id);
       const s = toScreen(store.cam, store.size, p.x, p.y);
       const inView = s.x > 0 && s.y > 0 && s.x < store.size.width && s.y < store.size.height;
@@ -1078,7 +1244,7 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
       // 11.5: right after recording is one of the moments a past note may come back.
       window.setTimeout(() => void presentRecall(note), 600);
     },
-    [repo, place, store, notify, viewCenter, presentRecall, addToWorkspace],
+    [repo, place, store, notify, viewCenter, presentRecall, addToWorkspace, regroup, composerRect],
   );
 
   /** A free spot in the current view for the capture field. */
@@ -1106,20 +1272,48 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
           if (p) placements.push(p);
         }
       }
+      // A note let go on a table joins that group; one carried off its table leaves it, unless the whole table went along.
+      const tables = [...w.items.values()].filter((it) => it.kind === 'table');
+      const groups = new Map<string, string[]>();
+      const joined = new Set<string>();
+      const left = new Set<string>();
+      const targets: Placement[] = [];
+      for (const p of placements) {
+        const to: Placement = { ...p, x: p.x + dx, y: p.y + dy, userMoved: true, updatedAt: at };
+        targets.push(to);
+        const note = p.targetType === 'memory' ? w.notes.get(p.targetId) : undefined;
+        if (!note) continue;
+        const home = tables.find((t) => w.tables.get(t.targetId)!.some((o) => o.id === p.id));
+        if (home && w.tables.get(home.targetId)!.every((o) => ids.has(o.id))) continue;
+        const over = tables.find((t) => !ids.has(t.id) && inZone(t, to));
+        if (over === home) continue;
+        const kept = note.categoryIds.filter((id) => id !== home?.targetId);
+        if (home) left.add(home.targetId);
+        to.tableOf = over?.targetId;
+        groups.set(note.id, over && !kept.includes(over.targetId) ? [...kept, over.targetId] : kept);
+        if (!over) continue;
+        joined.add(over.targetId);
+        const others = [...w.tables.get(over.targetId)!, ...targets.filter((o) => o !== to && o.tableOf === over.targetId)];
+        Object.assign(to, spotOnTable(others, to));
+      }
+      if (groups.size) {
+        await regroup('移動', targets, groups);
+        const names = (set: Set<string>) => [...set].map((id) => `「${w.groups.get(id)?.name ?? ''}」`).join('');
+        notify(`${[joined.size && `グループ${names(joined)}に入れました`, left.size && `グループ${names(left)}から出しました`].filter(Boolean).join('。')}（Ctrl+Zで戻せます）`);
+        if (!cards.length) return;
+      }
       // Undo writes the original positions back; redo writes the moved ones again.
       const apply = async (moved: boolean) => {
-        const ox = moved ? dx : 0;
-        const oy = moved ? dy : 0;
-        await repo.db.placements.bulkPut(placements.map((p) => ({ ...p, x: p.x + ox, y: p.y + oy, userMoved: moved || p.userMoved, updatedAt: at })));
+        if (!groups.size) await repo.db.placements.bulkPut(moved ? targets : placements);
         for (const c of cards) {
           const fresh = await repo.db.nodes.get(c.id);
-          if (fresh) await repo.put('node', { ...fresh, x: c.x + ox, y: c.y + oy });
+          if (fresh) await repo.put('node', { ...fresh, x: c.x + (moved ? dx : 0), y: c.y + (moved ? dy : 0) });
         }
       };
       await apply(true);
       undo.push({ label: '移動', undo: () => apply(false), redo: () => apply(true) });
     },
-    [repo, undo],
+    [repo, undo, regroup, notify],
   );
 
   // ---- pointer state machine (6.1) ------------------------------------------------
@@ -1171,7 +1365,7 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
     if (pointers.current.size === 2) {
       const [a, b] = [...pointers.current.values()];
       gesture.current = { kind: 'pinch', dist: Math.hypot(a.x - b.x, a.y - b.y), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, z: store.cam.z };
-      drag.current = null;
+      endDrag();
       return;
     }
     const touch = e.pointerType !== 'mouse';
@@ -1200,6 +1394,46 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
     }
     gesture.current = { kind: 'pan', pointer: e.pointerId, x: p.x, y: p.y, moved: false, blank: true, touch };
   };
+
+  const endDrag = useCallback(() => {
+    cancelAnimationFrame(dragFrame.current);
+    dragFrame.current = 0;
+    for (const el of drag.current?.elements ?? []) {
+      el.style.translate = '';
+      el.classList.remove('dragging');
+    }
+    drag.current = null;
+  }, []);
+
+  /** A mouse reports several positions per frame; the space is drawn once for all of them. */
+  const moveDrag = (item: Item, ids: Set<string>, dx: number, dy: number) => {
+    if (!drag.current || drag.current.dropped) {
+      endDrag();
+      const from = live.current.world;
+      const elements = [...ids].flatMap((id) => layer.current?.querySelector<HTMLElement>(`[data-item="${CSS.escape(id)}"]`) ?? []);
+      for (const el of elements) el.classList.add('dragging');
+      drag.current = { ids, dx, dy, from, world: { ...from, items: new Map(from.items) }, lead: item.kind === 'memory' ? item.id : null, zones: [...from.items.values()].filter((it) => isZone(it) && !ids.has(it.id)), elements, dropped: false };
+    }
+    drag.current.dx = dx;
+    drag.current.dy = dy;
+    dragFrame.current ||= requestAnimationFrame(() => {
+      dragFrame.current = 0;
+      const d = drag.current;
+      if (!d) return;
+      for (const id of d.ids) {
+        const it = d.from.items.get(id);
+        if (it) d.world.items.set(id, { ...it, x: it.x + d.dx, y: it.y + d.dy });
+      }
+      for (const el of d.elements) el.style.translate = `${d.dx}px ${d.dy}px`;
+      draw();
+    });
+  };
+
+  // What was dropped stays where it was let go until its new place has come back from storage, so it never jumps back first.
+  useLayoutEffect(() => {
+    const d = drag.current;
+    if (d?.dropped && [...d.ids].some((id) => world.items.get(id)?.x !== d.from.items.get(id)?.x || world.items.get(id)?.y !== d.from.items.get(id)?.y)) endDrag();
+  }, [world, endDrag]);
 
   const onPointerMove = (e: React.PointerEvent) => {
     const linking = live.current.linkFrom;
@@ -1236,12 +1470,7 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
       }
       g.moved = true;
       // Positions change only by this explicit drag (PLACE-03).
-      drag.current = { ids: g.ids, dx: (p.x - g.x) / store.cam.z, dy: (p.y - g.y) / store.cam.z };
-      for (const id of g.ids) {
-        const el = layer.current?.querySelector<HTMLElement>(`[data-item="${CSS.escape(id)}"]`);
-        if (el) el.style.translate = `${drag.current.dx}px ${drag.current.dy}px`;
-      }
-      draw();
+      moveDrag(g.item, g.ids, (p.x - g.x) / store.cam.z, (p.y - g.y) / store.cam.z);
     } else if (g.kind === 'band') {
       g.x1 = p.x;
       g.y1 = p.y;
@@ -1266,21 +1495,23 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
         setSelected(new Set());
       }
     } else if (g.kind === 'node') {
-      const moved = drag.current;
-      drag.current = null;
+      // A drop that is still being stored belongs to an earlier press.
+      const moved = g.moved ? drag.current : null;
       liftCards(g.ids, false);
-      for (const id of g.ids) {
-        const el = layer.current?.querySelector<HTMLElement>(`[data-item="${CSS.escape(id)}"]`);
-        if (el) el.style.translate = '';
-      }
       const dropped = g.item.kind === 'memory' && moved && moved.ids.size === 1 ? { x: g.item.x + moved.dx, y: g.item.y + moved.dy } : null;
       const workshop = dropped ? [...live.current.world.items.values()].find((it) => it.kind === 'workspace' && isZone(it) && inZone(it, dropped)) : undefined;
       if (g.moved && moved && workshop && dropped && e.type === 'pointerup') {
         // 07.4 / 04.3: dropping a memory on a workshop lays a reference there; the memory stays where it was.
+        endDrag();
         void addToWorkspace(workshop.targetId, [g.item.targetId], dropped).then((n) => notify(n ? '作業場に参照を置きました（記憶は元の場所のまま）' : 'この記憶はすでに作業場にあります'));
-      } else if (g.moved && moved && e.type === 'pointerup') {
-        void commitMove(moved.ids, moved.dx, moved.dy).catch((err) => notify(describeStorageError(err), 'error'));
-      } else if (!g.moved && e.type === 'pointerup') {
+      } else if (g.moved && moved && (moved.dx || moved.dy) && e.type === 'pointerup') {
+        moved.dropped = true;
+        void commitMove(moved.ids, moved.dx, moved.dy).catch((err) => {
+          if (drag.current === moved) endDrag();
+          notify(describeStorageError(err), 'error');
+        });
+      } else if (g.moved) endDrag();
+      else if (!g.moved && e.type === 'pointerup') {
         const id = g.item.id;
         if (g.shift) {
           const next = new Set(live.current.selected);
@@ -1486,8 +1717,9 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
           if (it.kind === 'workspace') {
             const ws = world.workspaces.get(it.targetId);
             if (!ws) return null;
-            return isZone(it) ? <ZoneHead key={id} item={it} title={ws.name} role={ZONE_ROLE} state={stateOf(id)} /> : <WorkspaceLabel key={id} item={it} workspace={ws} state={stateOf(id)} />;
+            return isZone(it) ? <ZoneHead key={id} item={it} title={ws.name} role={zoneRole(it, world)} state={stateOf(id)} /> : <WorkspaceLabel key={id} item={it} workspace={ws} state={stateOf(id)} />;
           }
+          if (it.kind === 'table') return <ZoneHead key={id} item={it} title={world.groups.get(it.targetId)?.name ?? ''} role={zoneRole(it, world)} state={stateOf(id)} />;
           const card = world.cards.get(it.targetId);
           if (!card) return null;
           const note = card.refId ? world.notes.get(card.refId) : undefined;
@@ -1535,9 +1767,11 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
   }
 
   // A deleted note leaves the world but stays selected, so undo brings it back selected; the bar counts only what is there.
-  const present = [...selected].filter((id) => world.items.has(id)).length;
+  // A selected table stands for the notes on it, so a whole group can be taken to a workshop or a concept.
+  const picked = new Set([...selected].flatMap((id) => world.tables.get(id.replace(/^table:/, ''))?.map((p) => p.id) ?? (world.items.has(id) ? [id] : [])));
+  const present = picked.size;
   const single = selected.size === 1 ? world.items.get([...selected][0]) : undefined;
-  const selectedNotes = [...selected].map((id) => world.items.get(id)).filter((it): it is Item => it?.kind === 'memory').map((it) => it.targetId);
+  const selectedNotes = [...picked].map((id) => world.items.get(id)).filter((it): it is Item => it?.kind === 'memory').map((it) => it.targetId);
 
   // A capture field left open belongs to the view it was opened in; its draft is kept either way.
   const switchView = (v: View) => {
@@ -1563,7 +1797,8 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
           const p = local(e);
           const at = toWorld(store.cam, store.size, p.x, p.y);
           const workshop = [...live.current.world.items.values()].find((it) => it.kind === 'workspace' && isZone(it) && inZone(it, at));
-          setComposer({ at, mode: 'explicit', workspaceId: workshop?.targetId, autoFocus: true });
+          const table = [...live.current.world.items.values()].find((it) => it.kind === 'table' && inZone(it, at));
+          setComposer({ at, mode: 'explicit', workspaceId: workshop?.targetId, groupId: table?.targetId, autoFocus: true });
         }}
         onContextMenu={(e) => gesture.current && e.preventDefault()}
         // Focusing a field near the edge makes the browser scroll this clipped box; the world only moves with the camera.
@@ -1743,7 +1978,7 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
               <X size={16} />
             </button>
             {grouping && !!selectedNotes.length && (
-              <GroupInput notes={selectedNotes.flatMap((id) => world.notes.get(id) ?? [])} onDone={() => setGrouping(false)} />
+              <GroupInput noteIds={selectedNotes} onDone={() => setGrouping(false)} />
             )}
           </div>
         )}

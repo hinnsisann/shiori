@@ -56,7 +56,7 @@ export function Minimap({ world, store }: { world: World; store: CameraStore }) 
         dotsCtx.fillStyle = '#ffffff';
         dotsCtx.fillRect(0, 0, W, H);
         for (const it of items) {
-          if (it.kind === 'workspace') {
+          if (it.kind === 'workspace' || it.kind === 'table') {
             dotsCtx.strokeStyle = '#a3a3a3';
             dotsCtx.strokeRect(ox + (it.x - it.w / 2) * k, oy + (it.y - it.h / 2) * k, it.w * k, it.h * k);
           } else if (it.kind === 'memory' && !world.bookmarks.has(it.targetId)) {

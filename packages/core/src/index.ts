@@ -3,6 +3,7 @@ export * from './text';
 export * from './search';
 export * from './camera';
 export * from './spatial';
+export * from './tables';
 export * from './placement';
 export * from './recall';
 export * from './conceptExport';

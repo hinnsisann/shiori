@@ -32,8 +32,8 @@ const ZONE_BORDER_ACTIVE = '#a8a8a3';
 const ZONE_DESCRIPTION = '#555555';
 const SURFACE = '#ffffff';
 
-export const isZone = (it: Item) => it.kind === 'workspace' && it.variant === 'workshop';
-export const ZONE_ROLE = '記憶を材料に、組み合わせて、可能性を探す場所';
+export const isZone = (it: Item) => it.kind === 'table' || (it.kind === 'workspace' && it.variant === 'workshop');
+export const zoneRole = (it: Item, world: World) => (it.kind === 'table' ? `グループ・${world.tables.get(it.targetId)?.length ?? 0}件` : '記憶を材料に、組み合わせて、可能性を探す場所');
 
 /** Screen radius of a memory dot: isolated 3 px, up to 12 px by real connections (SYN-H03). */
 export function dotRadius(degree: number, lod: Lod): number {
@@ -65,6 +65,8 @@ export interface DrawState {
   labelFor(item: Item): string;
   /** Notes offered by resurfacing mode A: drawn with a thin outline. */
   recall: ReadonlySet<string>;
+  /** The table or workshop a carried note would land on if let go now. */
+  dropOn: string | null;
   connectFrom: Item | null;
   pointer: Point | null;
   band: { x0: number; y0: number; x1: number; y1: number } | null;
@@ -231,8 +233,8 @@ function drawZones(ctx: CanvasRenderingContext2D, state: DrawState) {
     const h = it.h * cam.z;
     const active = state.selected.has(it.id) || state.focusId === it.id || (Math.abs(cam.cx - it.x) <= it.w / 2 && Math.abs(cam.cy - it.y) <= it.h / 2);
     ctx.fillStyle = ZONE_BG;
-    ctx.strokeStyle = active ? ZONE_BORDER_ACTIVE : ZONE_BORDER;
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = state.dropOn === it.id ? ACCENT : active ? ZONE_BORDER_ACTIVE : ZONE_BORDER;
+    ctx.lineWidth = state.dropOn === it.id ? 2 : 1;
     ctx.beginPath();
     ctx.roundRect(a.x + 0.5, a.y + 0.5, w, h, Math.max(1, 6 * cam.z));
     ctx.fill();
@@ -250,7 +252,7 @@ function drawZones(ctx: CanvasRenderingContext2D, state: DrawState) {
     if (lod === 1 && fits) {
       ctx.font = `14px ${FONT}`;
       ctx.fillStyle = ZONE_DESCRIPTION;
-      ctx.fillText(ZONE_ROLE, a.x + inset, a.y + inset + px + 6);
+      ctx.fillText(zoneRole(it, state.world), a.x + inset, a.y + inset + px + 6);
     }
   }
   ctx.textBaseline = 'middle';

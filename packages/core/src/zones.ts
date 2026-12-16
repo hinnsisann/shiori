@@ -108,7 +108,7 @@ export function arrangeZones(existing: Placement[], input: LayoutInput, now: str
   const placed = new Map(existing.map((p) => [p.id, p]));
   const live = new Set(input.workspaces.filter((w) => !w.deletedAt).map((w) => w.id));
   const legacy = (p: Placement) => p.targetType === 'workspace' && p.variant !== 'workshop' && live.has(p.targetId);
-  const grid = new SpatialGrid<Rect>();
+  const grid = new SpatialGrid<Rect>(input.reserved);
   for (const p of existing) {
     if (legacy(p)) continue;
     grid.insert(p);
