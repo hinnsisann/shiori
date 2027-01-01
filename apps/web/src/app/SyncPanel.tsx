@@ -68,7 +68,7 @@ export function QrScanner({ pick, onCode, onClose }: { pick(text: string): strin
           if (!found?.data) return;
           const code = handlers.current.pick(found.data);
           if (!code) {
-            setHint('別のQRコードを読み取りました。ShiOri の画面に出ている QR を写してください。');
+            setHint('別のQRコードを読み取りました。ShiOru の画面に出ている QR を写してください。');
             return;
           }
           clearInterval(timer);
@@ -143,7 +143,7 @@ export function SyncPanel({ initialOffer }: { initialOffer?: string }) {
     <details className="panel" open={!!initialOffer}>
       <summary id="sync-heading">うまくつながらないとき：コードを手で受け渡して接続する</summary>
       <p className="muted small">
-        メモはこの端末のブラウザ内に保存され、クラウドには送りません。両方の端末でShiOriを開いたまま、同じネットワーク上で直接（WebRTC）転送します。
+        メモはこの端末のブラウザ内に保存され、クラウドには送りません。両方の端末でShiOruを開いたまま、同じネットワーク上で直接（WebRTC）転送します。
       </p>
       <p className="sync-status">
         状態: <strong>{sync.status === 'preparing' ? '準備中' : STATUS_LABEL[sync.status]}</strong>

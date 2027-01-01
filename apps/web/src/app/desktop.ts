@@ -1,14 +1,19 @@
 import Dexie from 'dexie';
 import { Channel, invoke } from '@tauri-apps/api/core';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { attachmentHashes, exportBackup, importBackup } from '@shiori/storage';
 import type { ImportResult, Repo } from '@shiori/storage';
+import { inDemoSpace } from './demo';
 import { saveAll } from './leaving';
 import { stamp } from './files';
 
 /** Whether this page runs inside the PC app (apps/desktop) rather than in a browser. */
 export const inDesktopApp = '__TAURI_INTERNALS__' in window;
 
-/** Where a phone opens ShiOri; the PC app's own address means nothing to other devices. */
+/** The small window for writing, brought up by a key over other apps (apps/desktop/src/write.rs). */
+export const inWriteWindow = inDesktopApp && getCurrentWindow().label === 'write';
+
+/** Where a phone opens ShiOru; the PC app's own address means nothing to other devices. */
 export const APP_URL = inDesktopApp ? 'https://hinnsisann.github.io/shiori/' : `${location.origin}${location.pathname}`;
 
 // ---- model server -------------------------------------------------------------
@@ -33,6 +38,19 @@ export async function fetchLocal(url: URL, init?: { method: 'POST'; headers: Rec
     signal?.removeEventListener('abort', cancel);
   }
 }
+
+// ---- the small window for writing ---------------------------------------------------
+
+export interface WriteKey {
+  key: string;
+  error: string | null;
+}
+
+export const writeKey = () => invoke<WriteKey>('write_key');
+export const setWriteKey = (key: string) => invoke<WriteKey>('set_write_key', { key });
+export const showWrite = () => invoke<void>('show_write');
+export const closeWrite = () => invoke<void>('close_write');
+export const openMain = () => invoke<void>('open_main');
 
 // ---- automatic backups ----------------------------------------------------------
 
@@ -102,24 +120,40 @@ export async function restoreBackup(repo: Repo, name: string): Promise<ImportRes
   });
 }
 
-/**
- * Keeps the backups going, and saves everything when the window is closed: the app then ends the
- * whole page (`unmount` lets open panels store what they hold) and only its tray icon stays.
- */
-export async function runInDesktopApp(repo: Repo, unmount: () => void): Promise<void> {
+/** Backs up what is written in either window, both of which hear of every write. */
+export async function keepBackingUp(repo: Repo): Promise<void> {
   let timer: number | undefined;
+  const pending = () => repo.getMeta<boolean>(PENDING);
+  const backUpHere = async () => {
+    // One backup is enough: the main window makes it when open, or has made it before it closed.
+    // Showing the samples, it makes none.
+    if (inWriteWindow && (!(await pending()) || (!inDemoSpace() && (await invoke<boolean>('main_open'))))) return;
+    await backUpNow(repo);
+  };
   const schedule = () => {
     timer ??= window.setTimeout(() => {
       timer = undefined;
-      void backUpNow(repo).catch(() => {});
+      void backUpHere().catch(() => {});
     }, BACKUP_EVERY_MS);
   };
-  dirty = !!(await repo.getMeta<boolean>(PENDING));
+  dirty = !!(await pending());
   if (dirty) schedule();
-  Dexie.on('storagemutated', (parts) => {
+  Dexie.on('storagemutated', async (parts) => {
     if (!Object.keys(parts).some((key) => key.startsWith(`idb://${repo.db.name}/`) && !NOT_BACKED_UP.test(key))) return;
     schedule();
-    if (!dirty) void setDirty(repo, true);
+    // The small window asks the database: a backup by the main one clears the mark without `dirty` here.
+    if (!(inWriteWindow ? await pending() : dirty)) await setDirty(repo, true);
+  });
+}
+
+/**
+ * For the main window. Closing it saves everything: the app then ends the whole page (`unmount`
+ * lets open panels store what they hold) and only its tray icon stays.
+ */
+export async function runInDesktopApp(repo: Repo, unmount: () => void): Promise<void> {
+  // What the small window wrote must reach a connected phone too, as if it had been written here.
+  Dexie.on('storagemutated', (parts) => {
+    if (Object.keys(parts).some((key) => key.startsWith(`idb://${repo.db.name}/changes/`))) repo.dispatchEvent(new Event('change'));
   });
 
   const leave = new Channel<null>();

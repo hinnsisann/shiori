@@ -138,10 +138,10 @@ export async function importBackup(repo: Repo, data: Uint8Array, readAttachment?
     if (error instanceof StorageError) throw error;
     throw new StorageError('ZIPとして読み込めませんでした。ファイルが壊れている可能性があります。');
   }
-  if (!entries['manifest.json'] || !entries['records.json']) throw new StorageError('ShiOriのバックアップではありません。');
+  if (!entries['manifest.json'] || !entries['records.json']) throw new StorageError('ShiOruのバックアップではありません。');
   const manifest = JSON.parse(strFromU8(entries['manifest.json'])) as Manifest;
-  if (manifest.format !== 'shiori-backup') throw new StorageError('ShiOriのバックアップではありません。');
-  if (manifest.schemaVersion > SCHEMA_VERSION) throw new StorageError('より新しい版のShiOriで作られたバックアップです。アプリを更新してください。');
+  if (manifest.format !== 'shiori-backup') throw new StorageError('ShiOruのバックアップではありません。');
+  if (manifest.schemaVersion > SCHEMA_VERSION) throw new StorageError('より新しい版のShiOruで作られたバックアップです。アプリを更新してください。');
   if ((await sha256Hex(entries['records.json'])) !== manifest.recordsSha256) throw new StorageError('records.json のハッシュが一致しません。');
 
   const parsed = JSON.parse(strFromU8(entries['records.json'])) as { changes: unknown[]; placements?: unknown[]; local?: Record<string, unknown[]>; settings?: Partial<Settings> };

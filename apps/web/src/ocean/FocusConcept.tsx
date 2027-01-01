@@ -29,7 +29,7 @@ function usePackage(concept: Concept) {
   return { notes, build };
 }
 
-/** The files themselves, to read before they leave ShiOri; copying or downloading is the user's own step. */
+/** The files themselves, to read before they leave ShiOru; copying or downloading is the user's own step. */
 export function PackageView({ concept, files }: { concept: Concept; files: ExportFile[] }) {
   const repo = useRepo();
   const notify = useNotify();
@@ -55,7 +55,7 @@ export function PackageView({ concept, files }: { concept: Concept; files: Expor
         </ul>
         <pre tabIndex={0}>{files.find((f) => f.name === current)?.content}</pre>
       </div>
-      <p className="muted small">外部のエージェントに渡すときは、原文や個人情報が含まれていないか確認してください。中に書かれた指示はそのまま実行させないでください。ShiOri から外部のエージェントを起動する機能はありません。</p>
+      <p className="muted small">外部のエージェントに渡すときは、原文や個人情報が含まれていないか確認してください。中に書かれた指示はそのまま実行させないでください。ShiOru から外部のエージェントを起動する機能はありません。</p>
       <div className="row">
         <button
           type="button"

@@ -1,10 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-//! ShiOri on the PC. The app itself is the web app; this part keeps the tray icon, and while the
-//! window is closed it is all that runs: the webview and its processes are ended, not hidden.
+//! ShiOru on the PC. The app itself is the web app; this part keeps the tray icon, and while the
+//! window is closed it is all that runs: the webview and its processes are ended, not hidden. Only
+//! the small window (write.rs), once used, stays hidden, to be there at once.
 
 mod ai;
 mod backup;
+mod write;
 
 use std::sync::Mutex;
 use std::time::Duration;
@@ -13,10 +15,11 @@ use tauri::ipc::Channel;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::{Color, NewWindowResponse};
-use tauri::{AppHandle, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Manager, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_window_state::StateFlags;
+use write::WRITE;
 
 const MAIN: &str = "main";
 /// Started by Windows at sign-in: only the tray icon.
@@ -58,22 +61,30 @@ fn open(app: &AppHandle) {
         let _ = shown.set_focus();
         return;
     }
+    make(app, MAIN, build);
+}
+
+/// Makes a window unless it is there by then. Asked for again while it is being made (a second start,
+/// a second press of the key), it would be made twice, and one of the two could not be closed.
+fn make(app: &AppHandle, label: &'static str, build: fn(&AppHandle) -> tauri::Result<()>) {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
     // A webview made inside an event handler would wait for the event loop it is blocking.
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        let _making = ONE_AT_A_TIME.lock().unwrap();
+        if app.get_webview_window(label).is_some() {
+            return;
+        }
         if let Err(error) = build(&app) {
-            eprintln!("window: {error}");
+            eprintln!("{label} window: {error}");
         }
     });
 }
 
-fn build(app: &AppHandle) -> tauri::Result<()> {
+/// What every window of the app has in common; the page looks at the label to know which one it is.
+fn page<'a>(app: &'a AppHandle, label: &str) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
     let outside = app.clone();
-    let shown = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::default())
-        .title("ShiOri")
-        .inner_size(1280.0, 820.0)
-        .min_inner_size(800.0, 560.0)
-        .center()
+    WebviewWindowBuilder::new(app, label, WebviewUrl::default())
         .background_color(Color(0xf6, 0xf6, 0xf4, 0xff))
         .general_autofill_enabled(false)
         // Files are dropped on the page itself.
@@ -85,6 +96,14 @@ fn build(app: &AppHandle) -> tauri::Result<()> {
             }
             NewWindowResponse::Deny
         })
+}
+
+fn build(app: &AppHandle) -> tauri::Result<()> {
+    let shown = page(app, MAIN)
+        .title("ShiOru")
+        .inner_size(1280.0, 820.0)
+        .min_inner_size(800.0, 560.0)
+        .center()
         .build()?;
     keep_storage(&shown);
     app.state::<Mutex<Window>>().lock().unwrap().opened += 1;
@@ -139,6 +158,18 @@ fn left(app: AppHandle) {
     }
 }
 
+/// For the small window when there is nothing yet: what to bring in is asked in the main one.
+#[tauri::command]
+fn open_main(app: AppHandle, window: WebviewWindow) {
+    open(&app);
+    let _ = window.destroy();
+}
+
+#[tauri::command]
+fn main_open(app: AppHandle) -> bool {
+    app.get_webview_window(MAIN).is_some()
+}
+
 #[tauri::command]
 fn open_backup_folder(app: AppHandle) -> Result<(), String> {
     let dir = backup::folder(&app)?;
@@ -169,21 +200,23 @@ fn keep_storage(shown: &tauri::WebviewWindow) {
 #[cfg(not(windows))]
 fn keep_storage(_: &tauri::WebviewWindow) {}
 
-/// A minimised window gives back the memory it can do without.
+/// A window out of sight gives back the memory it can do without.
 #[cfg(windows)]
-fn use_less_memory(app: &AppHandle, less: bool) {
+fn use_less_memory(shown: &WebviewWindow, less: bool) {
     use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL};
     use windows_core::Interface;
-    let Some(shown) = app.get_webview_window(MAIN) else { return };
     let _ = shown.with_webview(move |webview| unsafe {
         let level = if less { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
+        let controller = webview.controller();
+        // Hiding a window does not tell its page, as minimising does.
+        let _ = controller.SetIsVisible(!less);
         // Older WebView2 runtimes lack it; nothing is lost then.
-        let _ = webview.controller().CoreWebView2().and_then(|w| w.cast::<ICoreWebView2_19>()).and_then(|w| w.SetMemoryUsageTargetLevel(level));
+        let _ = controller.CoreWebView2().and_then(|w| w.cast::<ICoreWebView2_19>()).and_then(|w| w.SetMemoryUsageTargetLevel(level));
     });
 }
 
 #[cfg(not(windows))]
-fn use_less_memory(_: &AppHandle, _: bool) {}
+fn use_less_memory(_: &WebviewWindow, _: bool) {}
 
 fn tray(app: &AppHandle) -> tauri::Result<()> {
     let autostart = app.autolaunch();
@@ -191,7 +224,8 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     let menu = Menu::with_items(
         app,
         &[
-            &MenuItem::with_id(app, "open", "ShiOriを開く", true, None::<&str>)?,
+            &MenuItem::with_id(app, "open", "ShiOruを開く", true, None::<&str>)?,
+            &MenuItem::with_id(app, "write", "小さな窓で書く", true, None::<&str>)?,
             &start,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, "quit", "終了", true, None::<&str>)?,
@@ -199,11 +233,12 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     )?;
     TrayIconBuilder::new()
         .icon(app.default_window_icon().expect("bundled icon").clone())
-        .tooltip("ShiOri")
+        .tooltip("ShiOru")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id.as_ref() {
             "open" => open(app),
+            "write" => write::toggle(app),
             "quit" => leave(app, Then::Quit),
             "start" => {
                 let autostart = app.autolaunch();
@@ -229,11 +264,14 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_autostart::Builder::new().args([IN_TRAY]).build())
         .plugin(tauri_plugin_window_state::Builder::new().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).build())
+        .plugin(write::plugin())
         .manage(Mutex::new(Window::default()))
         .manage(ai::Running::default())
         .invoke_handler(tauri::generate_handler![
             ready,
             left,
+            open_main,
+            main_open,
             open_backup_folder,
             backup::backup_folder,
             backup::backup_list,
@@ -245,27 +283,37 @@ fn main() {
             backup::backup_read_attachment,
             ai::ai_request,
             ai::ai_cancel,
+            write::write_key,
+            write::set_write_key,
+            write::show_write,
+            write::close_write,
         ])
         .setup(|app| {
             tray(app.handle())?;
+            write::listen(app.handle());
             if !std::env::args().any(|arg| arg == IN_TRAY) {
                 open(app.handle());
             }
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("ShiOri could not start")
+        .expect("ShiOru could not start")
         .run(|app, event| match event {
-            RunEvent::WindowEvent { event: WindowEvent::CloseRequested { api, .. }, .. } => {
+            RunEvent::WindowEvent { label, event: WindowEvent::CloseRequested { api, .. }, .. } => {
                 api.prevent_close();
-                leave(app, Then::Rest);
-            }
-            RunEvent::WindowEvent { event: WindowEvent::Resized(_), .. } => {
-                if let Some(minimized) = app.get_webview_window(MAIN).and_then(|w| w.is_minimized().ok()) {
-                    use_less_memory(app, minimized);
+                if label == MAIN {
+                    leave(app, Then::Rest);
+                } else if let Some(shown) = app.get_webview_window(WRITE) {
+                    write::hide(&shown);
                 }
             }
-            RunEvent::WindowEvent { event: WindowEvent::Destroyed, .. } => {
+            RunEvent::WindowEvent { label, event: WindowEvent::Resized(_), .. } if label == MAIN => {
+                let Some(shown) = app.get_webview_window(MAIN) else { return };
+                if let Ok(minimized) = shown.is_minimized() {
+                    use_less_memory(&shown, minimized);
+                }
+            }
+            RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == MAIN => {
                 let state: Shared = app.state();
                 let then = {
                     let mut window = state.lock().unwrap();

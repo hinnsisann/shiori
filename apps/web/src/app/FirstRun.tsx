@@ -48,7 +48,7 @@ export function FirstRun({ repo, onDone }: { repo: Repo; onDone(): void }) {
 
   return (
     <div className="fatal">
-      <h1>ShiOri へようこそ</h1>
+      <h1>ShiOru へようこそ</h1>
       <p>記憶はこのPCの中に保存されます。ブラウザ版とは別の保存場所なので、使っていた記憶があれば最初に移してください。</p>
       {!!backups.length && (
         <section className="panel">
@@ -69,7 +69,7 @@ export function FirstRun({ repo, onDone }: { repo: Repo; onDone(): void }) {
       )}
       <section className="panel">
         <h2>ブラウザ版の記憶を移す</h2>
-        <p className="small">ブラウザの ShiOri で「設定」→「バックアップを保存」を押し、できたZIPをここで選んでください。付箋の位置・グループ・書きかけも移ります。</p>
+        <p className="small">ブラウザの ShiOru で「設定」→「バックアップを保存」を押し、できたZIPをここで選んでください。付箋の位置・グループ・書きかけも移ります。</p>
         <label className="button">
           ZIPを選ぶ
           <input type="file" accept=".zip,application/zip" hidden disabled={busy} onChange={(e) => {
@@ -84,7 +84,7 @@ export function FirstRun({ repo, onDone }: { repo: Repo; onDone(): void }) {
           何も移さずに始める
         </button>
       </section>
-      <p className="muted small">ウィンドウを×で閉じても、ShiOriは画面右下の通知領域（∧の中）に小さく残り、そこからすぐ開けます。完全に終わらせるときは、そのアイコンを右クリックして「終了」を選びます。</p>
+      <p className="muted small">ウィンドウを×で閉じても、ShiOruは画面右下の通知領域（∧の中）に小さく残り、そこからすぐ開けます。完全に終わらせるときは、そのアイコンを右クリックして「終了」を選びます。</p>
       <p role="status" className="small">
         {message}
       </p>

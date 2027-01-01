@@ -75,7 +75,7 @@ import { UndoStack } from './undo';
 import { NO_FILES, useWorld } from './useWorld';
 import type { Item, World } from './useWorld';
 
-// Loaded when first opened, so opening ShiOri reads less (SPEC_REDESIGN 3.5).
+// Loaded when first opened, so opening ShiOru reads less (SPEC_REDESIGN 3.5).
 const StudioView = lazy(() => import('../views/StudioView').then((m) => ({ default: m.StudioView })));
 const CalendarView = lazy(() => import('../views/CalendarView').then((m) => ({ default: m.CalendarView })));
 
@@ -111,7 +111,7 @@ const ZONE_MIN_VIEW_PX = 560;
 /**
  * Where the capture field sits and how its notes are placed (Rev.2.1 07.2):
  * explicit — the user picked the spot (double-click); near — written while a thought was open;
- * free — ShiOri decides, near related notes or else in the current view.
+ * free — ShiOru decides, near related notes or else in the current view.
  */
 interface ComposerAt {
   at: Point;
@@ -208,7 +208,7 @@ const HELP: [string, string][] = [
   ['ドラッグ（何もない所）／Space+ドラッグ／中ボタン', '移動'],
   ['ホイール', '移動　Ctrl+ホイール／ピンチで拡大縮小'],
   ['クリック', '開く　Shift+クリックで複数選択、Shift+ドラッグで範囲選択'],
-  ['＋／N', '新しい記憶（置き場所は ShiOri が決めます）　何もない所のダブルクリックならその場所に'],
+  ['＋／N', '新しい記憶（置き場所は ShiOru が決めます）　何もない所のダブルクリックならその場所に'],
   ['記憶の外をダブルクリック', '開いている記憶を閉じる（Esc でも）'],
   ['Ctrl+K', '探す'],
   ['W', '作業場へ（右上のボタンでも）'],
@@ -1829,7 +1829,7 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
 
         <h1 className="ocean-logo ui">
           <button type="button" onClick={goHome} title="最後に記録した辺りへ（Home）">
-            <Logo size={26} /> ShiOri
+            <Logo size={26} /> ShiOru
           </button>
           {inDemoSpace() && (
             <button type="button" className="demo-badge" onClick={() => setPanel('settings')} title="デモ空間を表示中。設定から自分の記憶に戻れます">
@@ -2095,7 +2095,7 @@ export function Ocean({ phone }: { phone?: PhoneShell } = {}) {
         <>
           <h1 className="ocean-logo view-logo ui">
             <button type="button" onClick={() => switchView('space')} title="思考空間に戻る">
-              <Logo size={26} /> ShiOri
+              <Logo size={26} /> ShiOru
             </button>
           </h1>
           <button type="button" className="new-memo view-new-memo ui" onClick={openComposer} data-tip="記録" aria-label="記録">

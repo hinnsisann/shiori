@@ -4,8 +4,9 @@ import { Repo } from '@shiori/storage';
 import { App } from './App';
 import { DEMO_DB, addDemoData, inDemoSpace } from './app/demo';
 import { initSync, keepAsking, startReconnect } from './app/syncManager';
-import { backupFolder, inDesktopApp, runInDesktopApp } from './app/desktop';
+import { backupFolder, inDesktopApp, inWriteWindow, keepBackingUp, openMain, runInDesktopApp, showWrite } from './app/desktop';
 import { FirstRun, isFirstRun } from './app/FirstRun';
+import { WriteWindow } from './app/WriteWindow';
 import './styles.css';
 
 const root = createRoot(document.getElementById('root')!);
@@ -45,13 +46,22 @@ function registerServiceWorker() {
   });
 }
 
-const demo = inDemoSpace();
+// A thought written over another app is the person's own, whichever space the main window shows.
+const demo = inDemoSpace() && !inWriteWindow;
 
 Repo.open(demo ? DEMO_DB : undefined)
   .then(async (repo) => {
+    if (inWriteWindow) {
+      if (await isFirstRun(repo)) return openMain();
+      await keepBackingUp(repo);
+      root.render(<WriteWindow repo={repo} />);
+      return;
+    }
     if (inDesktopApp) {
+      // The samples are neither asked about nor backed up: they would push out backups of the person's own notes.
+      if (!demo) await keepBackingUp(repo);
       await runInDesktopApp(repo, () => root.unmount());
-      if (await isFirstRun(repo)) await new Promise<void>((done) => root.render(<FirstRun repo={repo} onDone={done} />));
+      if (!demo && (await isFirstRun(repo))) await new Promise<void>((done) => root.render(<FirstRun repo={repo} onDone={done} />));
     }
     if (demo && !(await repo.db.notes.count())) await addDemoData(repo);
     initSync(repo);
@@ -68,9 +78,10 @@ Repo.open(demo ? DEMO_DB : undefined)
     const folder = inDesktopApp ? await backupFolder().catch(() => '') : '';
     root.render(
       <div className="fatal">
-        <h1>ShiOriを開けませんでした</h1>
+        <h1>ShiOruを開けませんでした</h1>
         {inDesktopApp ? <p>保存されているデータを開けませんでした。PCを再起動して、もう一度開いてください。自動バックアップは {folder} に残っています。</p> : <p>このブラウザではデータ保存（IndexedDB）を利用できません。プライベートブラウズを終了するか、別のブラウザで開いてください。</p>}
         <pre>{error instanceof Error ? error.message : String(error)}</pre>
       </div>,
     );
+    if (inWriteWindow) await showWrite();
   });

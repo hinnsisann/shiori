@@ -71,9 +71,9 @@ export async function newQrChannel(): Promise<{ channel: Channel; secret: string
 
 export async function qrChannel(secret: string): Promise<Channel> {
   const at = secret.lastIndexOf('.');
-  if (at < 0) throw new Error('ShiOriの接続QRではありません。');
+  if (at < 0) throw new Error('ShiOruの接続QRではありません。');
   const raw = fromB64u(secret.slice(at + 1));
-  if (raw.length !== 32) throw new Error('ShiOriの接続QRではありません。');
+  if (raw.length !== 32) throw new Error('ShiOruの接続QRではありません。');
   return { topic: secret.slice(0, at), key: await aesKey(raw) };
 }
 

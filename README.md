@@ -1,4 +1,4 @@
-# ShiOri
+# ShiOru
 
 個人の外部記憶・思考空間（Thought Ocean）。PC では境界のない一枚のワールドに記憶を置き、手やローカル AI の候補で結び、構想として持ち出す。
 PC ブラウザ版と iPhone ブラウザ版（記録・検索・閲覧のみ）。データは各端末の IndexedDB にだけ保存され、端末間はサーバーを介さず WebRTC で直接同期する。
@@ -39,7 +39,7 @@ PC の操作: 何もない所をドラッグ／ホイールで移動、Ctrl+ホ�
 npm run app --workspace @shiori/desktop
 ```
 
-インストーラーは `apps/desktop/target/release/bundle/nsis/` にできる。画面は `apps/web` と同じもの。Rust 側は通知領域、自動バックアップのファイル、Ollama への中継を受け持つ。試験では環境変数 `SHIORI_BACKUP_DIR` でバックアップ先を変えられる。
+インストーラーは `apps/desktop/target/release/bundle/nsis/` にできる。画面は `apps/web` と同じもの。Rust 側は通知領域、どこからでも書く小さな窓（`src/write.rs`、既定は F1）、自動バックアップのファイル、Ollama への中継を受け持つ。試験では環境変数 `SHIORI_BACKUP_DIR` でバックアップ先を変えられる。
 
 公開するときは `apps/desktop/Cargo.toml` の `version` を上げ、同じ番号のタグ（例 `v2.0.1`）を push する。[desktop.yml](.github/workflows/desktop.yml) がビルドして Releases に置く。
 
@@ -57,7 +57,7 @@ npm run app --workspace @shiori/desktop
 両端末で同じ公開 URL を開く（localhost は iPhone から開けない。WebRTC と Service Worker は HTTPS が必要）。
 
 1. PC: 設定 → 端末間の同期 → 「接続を開始（コードを表示）」。QR とコードが出る。
-2. iPhone: カメラで QR を読む（ShiOri が開き、コードを読み取って URL から消す）か、コードを貼り付ける。「応答コードを作成」で iPhone に応答コードが出る。
+2. iPhone: カメラで QR を読む（ShiOru が開き、コードを読み取って URL から消す）か、コードを貼り付ける。「応答コードを作成」で iPhone に応答コードが出る。
 3. 応答コードを PC へ渡す: PC の「カメラで読み取る」で iPhone の QR を写すか、コピーして AirDrop 等で送り貼り付ける。
 4. 両画面の6桁の確認コードが同じことを目で確かめ、両方で「一致している」を押す。押すまでデータは一切受け付けない。
 5. 差分だけが双方向に送られる。添付は 32 KiB ずつ送り、ハッシュを検証してから保存する。途中で切れても次回は続きから。

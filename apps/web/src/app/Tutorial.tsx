@@ -13,17 +13,17 @@ export interface TutorialStep {
 
 /** SPEC_EASE 02, PC: seven short steps on the real screen. */
 export const PC_STEPS: TutorialStep[] = [
-  { title: 'ShiOri へようこそ', text: '思いついたことを記録し、つなげ、育てるための場所です。整理はしなくてかまいません。' },
+  { title: 'ShiOru へようこそ', text: '思いついたことを記録し、つなげ、育てるための場所です。整理はしなくてかまいません。' },
   { title: 'メモを書く', text: '左下の「＋」を押して、何か一行書いてみてください。Ctrl+Enter か「残す」で保存されます。', target: '.new-memo', until: 'note' },
   { title: 'メモを探す', text: '左の「探す」で、書いたことを探せます。「カレンダー」からは、いつ書いたかでたどれます。', target: '.view-tabs [aria-label="探す"]' },
   { title: '思考空間', text: 'メモは付箋として空間に置かれ、つながりは線で見えます。線の形がつながりの種類、薄い点線は AI の候補です。ドラッグで動かし、ホイールで寄ったり引いたりできます。', target: '.view-tabs button:nth-child(1)' },
   { title: '構想スタジオ', text: '複数のメモを材料に、新しい構想や作品を育てます。AI がなくても使えます。', target: '.view-tabs button:nth-child(2)' },
-  { title: 'スマートフォンと接続', text: 'このアイコンで QR を出し、スマートフォンの ShiOri で読み取るだけで同期します。', target: '.connect-icon' },
+  { title: 'スマートフォンと接続', text: 'このアイコンで QR を出し、スマートフォンの ShiOru で読み取るだけで同期します。', target: '.connect-icon' },
 ];
 
 /** SPEC_EASE 02 / SPEC_REDESIGN 3.4, phone: writing first, then the places in the bottom bar. */
 export const PHONE_STEPS: TutorialStep[] = [
-  { title: 'ShiOri へようこそ', text: '思いついたことを、すぐに残す場所です。分類はいりません。' },
+  { title: 'ShiOru へようこそ', text: '思いついたことを、すぐに残す場所です。分類はいりません。' },
   { title: 'メモを書く', text: 'ここに書いて、下の「保存」を押してください。', target: '.m-text', until: 'note' },
   { title: '空間', text: '書いたメモは思考空間に置かれ、つながりが線で見えます。指で動かし、二本指で拡大縮小。長押ししてから動かすとメモの位置が変わります。', target: '.m-tabs a[href="#/space"]' },
   { title: '時間と構想', text: '「時間」ではいつ書いたかからたどり、「構想」では記憶を組み合わせて形にします。', target: '.m-tabs a[href="#/calendar"]' },

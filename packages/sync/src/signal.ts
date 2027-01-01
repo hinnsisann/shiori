@@ -33,7 +33,7 @@ export function encodeSignal(signal: Signal): string {
 export function decodeSignal(code: string, now = Date.now()): Signal {
   const trimmed = code.trim().replace(/\s+/g, '');
   const at = trimmed.indexOf(PREFIX);
-  if (at < 0) throw new Error('ShiOriの接続コードではありません。');
+  if (at < 0) throw new Error('ShiOruの接続コードではありません。');
   let signal: Signal;
   try {
     signal = JSON.parse(strFromU8(inflateSync(fromBase64Url(trimmed.slice(at + PREFIX.length))))) as Signal;

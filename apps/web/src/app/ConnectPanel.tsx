@@ -19,7 +19,7 @@ export function ConnectPanel({ phone = isPhone(), startWith }: { phone?: boolean
   const [scanning, setScanning] = useState(false);
   const paired = useLiveQuery(() => repo.getMeta<Pairing[]>('pairings'), [repo]) ?? [];
 
-  // A QR read by the phone's own camera app opens ShiOri with the pairing in the address.
+  // A QR read by the phone's own camera app opens ShiOru with the pairing in the address.
   useEffect(() => {
     if (startWith) void joinWithQr(startWith);
   }, [startWith]);
@@ -40,7 +40,7 @@ export function ConnectPanel({ phone = isPhone(), startWith }: { phone?: boolean
                 : scanning
                   ? 'QRを読み取っています'
                   : paired.length
-                    ? '接続していません（相手の ShiOri が開くと自動でつながります）'
+                    ? '接続していません（相手の ShiOru が開くと自動でつながります）'
                     : '未接続';
   const connected = sync.status === 'synced' || sync.status === 'syncing';
   const failed = sync.status === 'error' || sync.status === 'retry';
@@ -62,7 +62,7 @@ export function ConnectPanel({ phone = isPhone(), startWith }: { phone?: boolean
       {!phone && sync.qr && (
         <div className="connect-qr">
           <QrImage value={sync.qr} label="接続用のQR" />
-          <p className="muted small">スマートフォンの ShiOri で「PCと接続」を押して読み取ってください。このQRは10分で使えなくなります。</p>
+          <p className="muted small">スマートフォンの ShiOru で「PCと接続」を押して読み取ってください。このQRは10分で使えなくなります。</p>
           <button type="button" className="link small" onClick={() => disconnect()}>
             やめる
           </button>

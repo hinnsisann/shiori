@@ -1,8 +1,8 @@
 [package]
 name = "shiori"
-version = "2.0.1"
+version = "2.1.0"
 edition = "2021"
-description = "ShiOri"
+description = "ShiOru"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -13,6 +13,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-autostart = "2"
+tauri-plugin-global-shortcut = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-window-state = "2"
@@ -20,6 +21,7 @@ tauri-plugin-window-state = "2"
 [target.'cfg(windows)'.dependencies]
 # The versions tauri itself uses; the webview it hands out is of these types.
 webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_UI_WindowsAndMessaging"] }
 windows-core = "0.62"
 
 [profile.release]

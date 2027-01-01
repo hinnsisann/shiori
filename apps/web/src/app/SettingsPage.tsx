@@ -6,8 +6,8 @@ import type { LayoutMode, RecallMode } from '@shiori/core';
 import { describeStorageError, exportBackup, importBackup } from '@shiori/storage';
 import { useAllNotes, useNotify, useRepo, useSettings } from './context';
 import { addDemoData, inDemoSpace, removeDemoData, switchSpace } from './demo';
-import { BACKUP_STATE, backUpNow, backupFolder, inDesktopApp, openBackupFolder } from './desktop';
-import type { BackupState } from './desktop';
+import { BACKUP_STATE, backUpNow, backupFolder, inDesktopApp, openBackupFolder, setWriteKey, writeKey } from './desktop';
+import type { BackupState, WriteKey } from './desktop';
 import { downloadBlob, stamp } from './files';
 import { AiSection } from '../ai/AiSection';
 import { OceanContext } from '../ocean/actions';
@@ -17,6 +17,41 @@ import { restartTutorial } from './Tutorial';
 import { TrashSection } from './Trash';
 import { requestPersistence } from './useDraft';
 
+
+/** `Ctrl+Alt+KeyN` → `Ctrl+Alt+N` */
+const keyLabel = (key: string) => key.replace(/(Key|Digit)(?=.$)/, '');
+
+function WriteKeySection() {
+  const [current, setCurrent] = useState<WriteKey | null>(null);
+  const [refused, setRefused] = useState('');
+  const [asking, setAsking] = useState(false);
+  useEffect(() => void writeKey().then(setCurrent), []);
+
+  const choose = (e: React.KeyboardEvent) => {
+    if (!asking || ['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setAsking(false);
+    setRefused('');
+    if (e.key === 'Escape') return;
+    const key = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.code].filter(Boolean).join('+');
+    void setWriteKey(key).then(setCurrent, (error) => setRefused(String(error)));
+  };
+
+  return (
+    <section className="panel">
+      <h2>どこからでも書く</h2>
+      <p className="small">
+        ほかのアプリを使っているときも、<strong>{current ? keyLabel(current.key) : '…'}</strong> を押すと書くための小さな窓が出ます。ShiOru が通知領域にいる間だけ使えます。通知領域のアイコンを右クリックして「Windowsの起動時に常駐する」をオンにすると、いつでも使えます。
+      </p>
+      {current?.error && <p className="small error-text">今は使えません。{current.error}</p>}
+      {refused && <p className="small error-text">{refused}</p>}
+      <button type="button" onClick={() => setAsking(true)} onBlur={() => setAsking(false)} onKeyDown={choose}>
+        {asking ? '使いたいキーを押してください（Escでやめる）' : 'キーを変える'}
+      </button>
+    </section>
+  );
+}
 
 /** The PC app writes these by itself: while open, and each time the window is closed. */
 function AutoBackup() {
@@ -81,7 +116,7 @@ function BackupSection() {
   return (
     <section className="panel">
       <h2>バックアップ</h2>
-      {inDesktopApp && <AutoBackup />}
+      {inDesktopApp && !inDemoSpace() && <AutoBackup />}
       <p className="muted small">
         {inDesktopApp ? 'PCの故障に備えて、ときどきZIPを別の場所（USBメモリなど）にも保存してください。' : 'ブラウザのデータ消去や端末の故障に備えて、定期的にZIPで保存してください。'}読み込みは既存のデータと統合し、上書きはしません。
       </p>
@@ -281,6 +316,7 @@ export function SettingsPage({ compact = false, onClose }: { compact?: boolean; 
       </button>
       <ConnectPanel startWith={relay} />
       <SyncPanel initialOffer={offer} />
+      {inDesktopApp && <WriteKeySection />}
       {!compact && <AiSection />}
       <BackupSection />
       <DisplaySection />
@@ -290,7 +326,7 @@ export function SettingsPage({ compact = false, onClose }: { compact?: boolean; 
       {!compact && <DemoSection />}
       <section className="panel">
         <h2>このバージョンについて</h2>
-        <p className="small">ShiOri 2.0（Thought Ocean）。AIはこのPCのローカルモデルだけを使い、結果は根拠付きの候補として保存され、承認したものだけがつながりになります。実線は手動または承認済み、点線は未判断のAI候補です。テレメトリーは送信しません。</p>
+        <p className="small">ShiOru 2.1（Thought Ocean）。AIはこのPCのローカルモデルだけを使い、結果は根拠付きの候補として保存され、承認したものだけがつながりになります。実線は手動または承認済み、点線は未判断のAI候補です。テレメトリーは送信しません。</p>
       </section>
     </div>
   );

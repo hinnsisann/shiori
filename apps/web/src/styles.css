@@ -1,4 +1,4 @@
-/* ShiOri 2.0 — monochrome and quiet (UI-01). One palette; no themes. */
+/* ShiOru 2.0 — monochrome and quiet (UI-01). One palette; no themes. */
 /* Rev.2.1 04.1: ocean-background #FAFAFA, surface #FFF, subtle #F2F2F2, hover #EEE,
    ink #161616/#333/#555 on #f6f6f4, lines #d6d6d2/#a8a8a3/#6b6b66, one accent 藍 #1d4f7c (SPEC_REDESIGN 3.3). */
 :root {
@@ -1288,6 +1288,20 @@ details > summary {
 }
 .composer-bar .muted {
   flex: 1;
+}
+
+/* The small window of the PC app, filled by the field. */
+.write-window {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  padding: 10px 14px;
+}
+.write-window .composer-field {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  font-size: 18px;
 }
 
 /* Rev.2.1 11.2: a past note met again, lying in the space — a dashed edge, no card. */

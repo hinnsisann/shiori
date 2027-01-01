@@ -1,8 +1,10 @@
 # 進捗
 
-最終更新: 2026-12-16。2026-12-14 以降の画面構成は [SPEC_REDESIGN.md](SPEC_REDESIGN.md) が優先。仕様の正本は [SPEC.md](SPEC.md)（2.0 Thought Ocean）に、優先改修仕様 [SPEC_REV2.1.md](SPEC_REV2.1.md)（Living Thought Space）と [SPEC_REV2.2.md](SPEC_REV2.2.md)（専用領域・連続空間、**最優先**）を加えたもの。Phase ごとの記録は [REV2.1_PHASES.md](REV2.1_PHASES.md)・[REV2.2_PHASES.md](REV2.2_PHASES.md)。V1 の仕様は [history/](history/) に保管。
+最終更新: 2027-01-01。2026-12-14 以降の画面構成は [SPEC_REDESIGN.md](SPEC_REDESIGN.md) が優先。仕様の正本は [SPEC.md](SPEC.md)（2.0 Thought Ocean）に、優先改修仕様 [SPEC_REV2.1.md](SPEC_REV2.1.md)（Living Thought Space）と [SPEC_REV2.2.md](SPEC_REV2.2.md)（専用領域・連続空間、**最優先**）を加えたもの。Phase ごとの記録は [REV2.1_PHASES.md](REV2.1_PHASES.md)・[REV2.2_PHASES.md](REV2.2_PHASES.md)。V1 の仕様は [history/](history/) に保管。
 
 ## 現在地
+
+**2027-01-01**：PC のアプリに、どのアプリの上でも F1 で出る「書くための小さな窓」を足し、表示名を ShiOri から ShiOru に変えた（2.1.0、`apps/desktop`）。ユーザーの PC の 2.0.1 は 2.1.0 に入れ替えた。窓が 2 枚できて閉じられなくなる 2.0.1 からの不具合も直した（**公開中の 2.0.1 には残っている**）。デモ空間が本物の記憶やバックアップに混ざる不具合も直した（入れ替えた 2.1.0 はこの修正の前のもの。公開中の 2.0.1 にも残っている）。ローカルのコミットのみで、**push・公開はしていない。** 公開 URL・GitHub のリポジトリ名・公開中の版は ShiOri のまま。判断は DECISIONS.md、結果と未確認の項目は TEST_REPORT.md の末尾。次の候補：書いた記憶や再会した記憶から AI に始めさせる（作る前に相談）。
 
 **2026-12-16**：作業台のある記憶の ZIP を読み込めない不具合を直した（2.0.1）。322c128 として push・GitHub Pages に公開し（公開版のバンドルがローカルのビルドと sha256 で一致）、インストーラーは Releases の v2.0.1 に公開した。未確認：2.0.1 のアプリの画面での読み込み。
 

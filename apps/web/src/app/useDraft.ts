@@ -4,7 +4,6 @@ import type { DraftFile, Note } from '@shiori/core';
 import { useNotify, useRepo } from './context';
 import { useSaveOnLeave } from './leaving';
 
-const DRAFT_ID = 'main';
 const EMPTY: { content: string; files: DraftFile[] } = { content: '', files: [] };
 
 export async function requestPersistence(): Promise<boolean> {
@@ -16,8 +15,9 @@ export async function requestPersistence(): Promise<boolean> {
 /**
  * NOTE-01 / MOB-03: the draft lives in IndexedDB while typing, so closing the
  * tab or a crash does not lose it. Input is only cleared after a successful save.
+ * Fields open at the same time need an `id` each.
  */
-export function useDraft() {
+export function useDraft(id = 'main') {
   const repo = useRepo();
   const notify = useNotify();
   const [content, setContent] = useState('');
@@ -30,7 +30,7 @@ export function useDraft() {
   const stored = useRef(EMPTY);
 
   useEffect(() => {
-    void repo.db.drafts.get(DRAFT_ID).then((draft) => {
+    void repo.db.drafts.get(id).then((draft) => {
       if (draft) {
         setContent(draft.content);
         setFiles(draft.files);
@@ -38,15 +38,15 @@ export function useDraft() {
       }
       setLoaded(true);
     });
-  }, [repo]);
+  }, [repo, id]);
 
   const persist = useCallback(async () => {
     const { content: text, files: list } = latest.current;
     if (text === stored.current.content && list === stored.current.files) return;
-    if (!text && !list.length) await repo.db.drafts.delete(DRAFT_ID);
-    else await repo.db.drafts.put({ id: DRAFT_ID, content: text, files: list, updatedAt: new Date().toISOString() });
+    if (!text && !list.length) await repo.db.drafts.delete(id);
+    else await repo.db.drafts.put({ id, content: text, files: list, updatedAt: new Date().toISOString() });
     stored.current = { content: text, files: list };
-  }, [repo]);
+  }, [repo, id]);
 
   useEffect(() => {
     if (!loaded) return;
@@ -71,11 +71,11 @@ export function useDraft() {
   );
 
   const removeFile = useCallback(
-    (id: string) => {
-      const removed = latest.current.files.find((f) => f.id === id);
-      setFiles((prev) => prev.filter((f) => f.id !== id));
+    (fileId: string) => {
+      const removed = latest.current.files.find((f) => f.id === fileId);
+      setFiles((prev) => prev.filter((f) => f.id !== fileId));
       if (removed) {
-        latest.current = { ...latest.current, files: latest.current.files.filter((f) => f.id !== id) };
+        latest.current = { ...latest.current, files: latest.current.files.filter((f) => f.id !== fileId) };
         void persist().then(() => repo.dropUnusedBlobs([removed.sha256]));
       }
     },
@@ -92,7 +92,7 @@ export function useDraft() {
     try {
       const note = await repo.createNote({ body, files: list });
       latest.current = stored.current = EMPTY;
-      await repo.db.drafts.delete(DRAFT_ID);
+      await repo.db.drafts.delete(id);
       setContent(EMPTY.content);
       setFiles(EMPTY.files);
       notify('保存しました');
@@ -104,7 +104,7 @@ export function useDraft() {
     } finally {
       setSaving(false);
     }
-  }, [repo, notify]);
+  }, [repo, notify, id]);
 
   return { content, setContent, files, addFiles, removeFile, save, saving, loaded };
 }

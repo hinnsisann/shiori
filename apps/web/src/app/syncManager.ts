@@ -219,7 +219,7 @@ export async function startQuickPair(): Promise<void> {
     });
     await publish(channel, { kind: 'offer', ...(await me(repo)), code: result.code, ref, at: Date.now() });
     armExpiry();
-    set({ status: 'idle', detail: 'スマートフォンの ShiOri で「PCと接続」を押し、このQRを読み取ってください。', qr: pairUrl(secret) });
+    set({ status: 'idle', detail: 'スマートフォンの ShiOru で「PCと接続」を押し、このQRを読み取ってください。', qr: pairUrl(secret) });
   } catch (error) {
     fail((error as Error).message);
   }
